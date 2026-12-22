@@ -1,0 +1,240 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Chakra Petch", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: #0b131d;
+  overscroll-behavior: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+  font-family: var(--font-sans);
+}
+
+canvas {
+  display: block;
+  touch-action: none;
+}
+
+/* Subtle SVG title emblem glitch animations */
+@keyframes gb-glitch-a {
+  0%, 88%, 100% { transform: translate3d(0, 0, 0); opacity: 0; }
+  89% { transform: translate3d(-4px, 0, 0); opacity: 0.72; }
+  90.5% { transform: translate3d(3px, 1px, 0); opacity: 0.45; }
+  92% { transform: translate3d(0, 0, 0); opacity: 0; }
+}
+
+@keyframes gb-glitch-b {
+  0%, 74%, 100% { transform: translate3d(0, 0, 0); opacity: 0; }
+  75% { transform: translate3d(4px, -1px, 0); opacity: 0.6; }
+  76.2% { transform: translate3d(-2px, 0, 0); opacity: 0.4; }
+  78% { transform: translate3d(0, 0, 0); opacity: 0; }
+}
+
+@keyframes gb-scan-drift {
+  0% { transform: translate3d(0, -100%, 0); }
+  100% { transform: translate3d(0, 100vh, 0); }
+}
+
+@keyframes gb-fade-in {
+  from { opacity: 0; transform: translate3d(0, 8px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+.gb-glitch-layer-a {
+  animation: gb-glitch-a 5.5s infinite steps(1, end);
+}
+
+.gb-glitch-layer-b {
+  animation: gb-glitch-b 7.2s infinite steps(1, end);
+}
+
+.gb-modal-enter {
+  animation: gb-fade-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Custom hairline range sliders for Settings */
+input[type="range"].gb-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 2px;
+  outline: none;
+}
+
+input[type="range"].gb-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 2px;
+  background: #38bdf8;
+  border: 2px solid #0b131d;
+  cursor: pointer;
+}
+
+input[type="range"].gb-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 2px;
+  background: #38bdf8;
+  border: 2px solid #0b131d;
+  cursor: pointer;
+}
+
+/* Lightweight zero-blur cinematic screen-space overlays (compositor-only) */
+.gb-vignette {
+  background: radial-gradient(
+    ellipse 88% 82% at 50% 48%,
+    rgba(2, 6, 14, 0) 56%,
+    rgba(2, 6, 14, 0.38) 84%,
+    rgba(1, 4, 10, 0.68) 100%
+  );
+}
+
+.gb-vignette-null {
+  background: radial-gradient(
+    ellipse 85% 80% at 50% 48%,
+    rgba(28, 3, 10, 0) 50%,
+    rgba(136, 19, 55, 0.18) 82%,
+    rgba(28, 3, 10, 0.72) 100%
+  );
+}
+
+.gb-chromatic-null {
+  box-shadow:
+    inset 3px 0 0 rgba(244, 63, 94, 0.38),
+    inset -3px 0 0 rgba(56, 189, 248, 0.28),
+    inset 0 0 0 1px rgba(244, 63, 94, 0.28);
+}
+
+.gb-chromatic-frz {
+  box-shadow:
+    inset 3px 0 0 rgba(103, 232, 249, 0.45),
+    inset -3px 0 0 rgba(14, 165, 233, 0.3),
+    inset 0 0 42px rgba(34, 211, 238, 0.18);
+}
+
+.gb-chromatic-rew {
+  box-shadow:
+    inset 3px 0 0 rgba(245, 158, 11, 0.5),
+    inset -3px 0 0 rgba(251, 191, 36, 0.28),
+    inset 0 0 48px rgba(245, 158, 11, 0.16);
+}
+
+.gb-scanlines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0) 0px,
+    rgba(255, 255, 255, 0) 3px,
+    rgba(148, 163, 184, 0.035) 3px,
+    rgba(148, 163, 184, 0.035) 4px
+  );
+}
+
+@keyframes gb-rim-pulse {
+  0%, 100% { opacity: 0.72; }
+  50% { opacity: 1; }
+}
+
+.gb-rim-pulse {
+  animation: gb-rim-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes gb-scan-band {
+  0% { transform: translate3d(0, -18vh, 0); opacity: 0; }
+  12% { opacity: 0.22; }
+  88% { opacity: 0.16; }
+  100% { transform: translate3d(0, 110vh, 0); opacity: 0; }
+}
+
+.gb-scan-band {
+  height: 16vh;
+  background: linear-gradient(
+    to bottom,
+    rgba(56, 189, 248, 0) 0%,
+    rgba(56, 189, 248, 0.14) 50%,
+    rgba(56, 189, 248, 0) 100%
+  );
+  animation: gb-scan-band 3.2s linear infinite;
+}
+
+.gb-scan-band-null {
+  height: 14vh;
+  background: linear-gradient(
+    to bottom,
+    rgba(244, 63, 94, 0) 0%,
+    rgba(244, 63, 94, 0.16) 50%,
+    rgba(244, 63, 94, 0) 100%
+  );
+  animation: gb-scan-band 2.8s linear infinite;
+}
+
+/* Crisp minimalist sci-fi HUD frame corner brackets */
+.gb-hud-frame {
+  position: relative;
+}
+
+.gb-hud-frame::before,
+.gb-hud-frame::after {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  pointer-events: none;
+}
+
+.gb-hud-frame::before {
+  top: -1px;
+  left: -1px;
+  border-top: 1.5px solid var(--gb-accent, #38bdf8);
+  border-left: 1.5px solid var(--gb-accent, #38bdf8);
+}
+
+.gb-hud-frame::after {
+  bottom: -1px;
+  right: -1px;
+  border-bottom: 1.5px solid var(--gb-accent, #38bdf8);
+  border-right: 1.5px solid var(--gb-accent, #38bdf8);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gb-glitch-layer-a,
+  .gb-glitch-layer-b,
+  .gb-modal-enter,
+  .gb-rim-pulse,
+  .gb-scan-band,
+  .gb-scan-band-null {
+    animation: none !important;
+  }
+}
+
+/* Safe area padding for tablet/mobile notches */
+.pb-safe {
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+.pt-safe {
+  padding-top: max(12px, env(safe-area-inset-top));
+}
+.px-safe {
+  padding-left: max(12px, env(safe-area-inset-left));
+  padding-right: max(12px, env(safe-area-inset-right));
+}

@@ -1,0 +1,6 @@
+{
+  "name": "GLITCHBOUND",
+  "description": "Reality is broken. You are the bug. A sci-fi puzzle platformer where you rewind time, freeze hazards, invert gravity, and shift dimensions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
