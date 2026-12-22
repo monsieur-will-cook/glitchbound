@@ -777,10 +777,21 @@ export class GlitchboundRenderer3D {
           const bridgeY = Math.min(a.topY, b.topY) - 5.2 - (i % 2) * 2.8;
           if (bridgeY > -2) {
             const bg = new THREE.Group();
-            const deck = new THREE.Mesh(new THREE.BoxGeometry(dist, 0.52, 0.92), trimSteelMat);
-            const rail = new THREE.Mesh(new THREE.BoxGeometry(dist, 0.11, 1.02), bridgeStripMat);
-            rail.position.y = -0.18;
-            bg.add(deck, rail);
+            const deck = new THREE.Mesh(new THREE.BoxGeometry(dist, 0.56, 0.96), trimSteelMat);
+            const roof = new THREE.Mesh(new THREE.BoxGeometry(dist, 0.24, 0.88), trimSteelMat);
+            roof.position.y = 1.05;
+            const rail = new THREE.Mesh(new THREE.BoxGeometry(dist, 0.11, 1.06), bridgeStripMat);
+            rail.position.y = -0.22;
+            bg.add(deck, roof, rail);
+            const strutCount = Math.max(2, Math.floor(dist / 3.2));
+            const sGeo = new THREE.BoxGeometry(0.14, 1.35, 0.14);
+            for (let si = 0; si < strutCount; si++) {
+              const sx = -dist * 0.42 + (si / Math.max(1, strutCount - 1)) * dist * 0.84;
+              const strut = new THREE.Mesh(sGeo, trimSteelMat);
+              strut.position.set(sx, 0.48, 0.44);
+              strut.rotation.z = si % 2 === 0 ? 0.55 : -0.55;
+              bg.add(strut);
+            }
             bg.position.set((a.x + b.x) * 0.5, bridgeY, (a.z + b.z) * 0.5);
             bg.rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
             this.midCityGroup.add(bg);
@@ -2000,19 +2011,60 @@ export class GlitchboundRenderer3D {
       this.gravityZoneMeshes.push(mesh);
     }
 
-    // 5. Doors
+    // 5. Doors — Armored 3D Containment Bulkhead Gates (jambs, header lintel, laser bars!)
+    const doorFrameMat = new THREE.MeshStandardMaterial({
+      color: 0x162232,
+      metalness: 0.82,
+      roughness: 0.3,
+      envMapIntensity: 1.35,
+    });
+    const doorTrimMat = new THREE.MeshStandardMaterial({
+      color: 0x3b4f68,
+      metalness: 0.88,
+      roughness: 0.22,
+    });
     for (const d of level.doors) {
       const w = d.w * WORLD_SCALE;
       const hh = d.h * WORLD_SCALE;
       const group = new THREE.Group();
       group.position.set(this.toX(d.x + d.w * 0.5), this.toY(d.y + d.h * 0.5), 0);
+      const accentHex = d.openInDimensionB ? 0x38bdf8 : 0xfb7185;
       const fieldMat = new THREE.MeshBasicMaterial({
-        color: d.openInDimensionB ? 0x38bdf8 : 0xfb7185,
+        color: accentHex,
         transparent: true,
-        opacity: 0.55,
+        opacity: 0.42,
+        depthWrite: false,
       });
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(w, hh, SLAB_DEPTH * 0.85), fieldMat);
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(w, hh, SLAB_DEPTH * 0.72), fieldMat);
       group.add(panel);
+
+      // Horizontal glowing containment emitter bars across barrier
+      const barGeo = new THREE.BoxGeometry(w + 0.08, 0.08, SLAB_DEPTH * 0.78);
+      const barMat = new THREE.MeshBasicMaterial({ color: accentHex });
+      const barCount = Math.max(2, Math.floor(hh / 0.85));
+      for (let bi = 0; bi < barCount; bi++) {
+        const b = new THREE.Mesh(barGeo, barMat);
+        b.position.y = -hh * 0.4 + (bi / Math.max(1, barCount - 1)) * hh * 0.8;
+        group.add(b);
+      }
+
+      // Armored steel bulkhead side jambs & top/bottom threshold lintels
+      const jambGeo = new THREE.BoxGeometry(0.24, hh + 0.42, SLAB_DEPTH * 0.92);
+      const jL = new THREE.Mesh(jambGeo, doorFrameMat);
+      jL.position.x = -w * 0.5 - 0.08;
+      const jR = new THREE.Mesh(jambGeo, doorFrameMat);
+      jR.position.x = w * 0.5 + 0.08;
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(w + 0.52, 0.34, SLAB_DEPTH * 0.98), doorTrimMat);
+      lintel.position.y = hh * 0.5 + 0.14;
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(w + 0.46, 0.18, SLAB_DEPTH * 0.96), doorFrameMat);
+      sill.position.y = -hh * 0.5 - 0.06;
+      const beaconGeo = new THREE.SphereGeometry(0.11, 8, 8);
+      const bL = new THREE.Mesh(beaconGeo, barMat);
+      bL.position.set(-w * 0.46, hh * 0.5 + 0.16, SLAB_DEPTH * 0.52);
+      const bR = new THREE.Mesh(beaconGeo, barMat);
+      bR.position.set(w * 0.46, hh * 0.5 + 0.16, SLAB_DEPTH * 0.52);
+      group.add(jL, jR, lintel, sill, bL, bR);
+
       this.levelGroup.add(group);
       this.doorMeshes.push({
         id: d.id,
@@ -2022,23 +2074,40 @@ export class GlitchboundRenderer3D {
       });
     }
 
-    // 6. Switches
+    // 6. Switches — Chamfered Industrial Pressure-Plate Assemblies
+    const swMetalMat = new THREE.MeshStandardMaterial({
+      color: 0x1b2738,
+      metalness: 0.78,
+      roughness: 0.32,
+    });
+    const swBracketMat = new THREE.MeshStandardMaterial({
+      color: 0x475e78,
+      metalness: 0.88,
+      roughness: 0.22,
+    });
     for (const s of level.switches) {
+      const sw = s.w * WORLD_SCALE;
       const g = new THREE.Group();
       g.position.set(this.toX(s.x + s.w * 0.5), this.toY(s.y + s.h * 0.5), 0);
-      const base = new THREE.Mesh(
-        new THREE.BoxGeometry(s.w * WORLD_SCALE + 0.3, 0.16, 1.4),
-        new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.35 })
-      );
+      const base = new THREE.Mesh(new THREE.BoxGeometry(sw + 0.46, 0.18, 1.56), swMetalMat);
       g.add(base);
+      const cornerGeo = new THREE.BoxGeometry(0.22, 0.26, 0.22);
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const br = new THREE.Mesh(cornerGeo, swBracketMat);
+          br.position.set(sx * (sw * 0.5 + 0.14), 0.08, sz * 0.64);
+          g.add(br);
+        }
+      }
       const padMat = new THREE.MeshStandardMaterial({
         color: 0xf59e0b,
         emissive: 0xf59e0b,
-        emissiveIntensity: 1.2,
-        roughness: 0.25,
+        emissiveIntensity: 1.25,
+        roughness: 0.22,
+        metalness: 0.45,
       });
-      const pad = new THREE.Mesh(new THREE.BoxGeometry(s.w * WORLD_SCALE, 0.2, 1.1), padMat);
-      pad.position.y = 0.18;
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(sw * 0.94, 0.22, 1.16), padMat);
+      pad.position.y = 0.2;
       g.add(pad);
       this.levelGroup.add(g);
       this.switchMeshes.push({ id: s.id, pad, padMat, phase: s.phase ?? 'both' });
@@ -2278,6 +2347,7 @@ export class GlitchboundRenderer3D {
         timeFrozen: state.timeFrozen,
         rewinding: state.rewinding,
         isB,
+        qualityPerf: state.qualityPerf,
         skyTopHex: theme.bgColor,
         skyHorizonHex: theme.mistHex,
         accentHex: theme.orbitalHex,
@@ -2413,8 +2483,16 @@ export class GlitchboundRenderer3D {
       const active = isPhaseActive(bp.phase, state.dimension);
       const crumble = this.crumbleCache.get(bp.id);
 
+      const baseCX = this.toX(pDef.x + pDef.w * 0.5);
+      const halfW = pDef.w * WORLD_SCALE * 0.5;
+      // Camera-distance X-frustum culling to protect mobile 60 FPS on sprawling levels
+      if (this.camInitialized && Math.abs(baseCX - this.camPosX) > halfW + 56) {
+        bp.group.visible = false;
+        continue;
+      }
+      bp.group.visible = true;
+
       if (crumble?.state === 'broken') {
-        bp.group.visible = true;
         bp.bodyMesh.visible = false;
         bp.decoGroup.visible = false;
         bp.wire.visible = true;
@@ -2422,7 +2500,6 @@ export class GlitchboundRenderer3D {
       }
 
       if (!active) {
-        bp.group.visible = true;
         bp.bodyMesh.visible = false;
         bp.decoGroup.visible = false;
         bp.wire.visible = true;
@@ -2431,7 +2508,6 @@ export class GlitchboundRenderer3D {
         bp.decoGroup.visible = true;
         bp.bodyMat.opacity = bp.kind === 'glass' ? 0.72 : bp.phase === 'both' ? 1 : 0.92;
         bp.wire.visible = false;
-        const baseCX = this.toX(pDef.x + pDef.w * 0.5);
         const baseCY = this.toY(pDef.y + pDef.h * 0.5);
         if (crumble?.state === 'shaking') {
           bp.group.position.x = baseCX + Math.sin(state.worldTime * 68) * 0.12;

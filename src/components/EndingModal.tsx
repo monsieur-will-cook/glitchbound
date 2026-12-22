@@ -73,13 +73,13 @@ export function EndingModal({
 
           <div className="flex items-center justify-between gap-4">
             <div className="font-mono text-xs text-slate-500 tabular-nums tracking-wider">
-              {step + 1} / {ENDING_LOG.length}
+              {Math.min(step + 1, ENDING_LOG.length)} / {ENDING_LOG.length}
             </div>
 
             {!finished ? (
               <button
                 type="button"
-                onClick={() => setStep((s) => s + 1)}
+                onClick={() => setStep((s) => Math.min(ENDING_LOG.length - 1, s + 1))}
                 className="gb-chamfer-sm gb-cta-sheen min-h-[46px] px-6 inline-flex items-center gap-2 bg-[#38bdf8] hover:bg-[#7dd3fc] text-[#05101b] font-display font-bold text-sm tracking-[0.12em] uppercase transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2"
               >
                 Continue
