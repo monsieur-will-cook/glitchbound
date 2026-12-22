@@ -21,6 +21,11 @@ import {
   isHazardActive,
   isPhaseActive,
 } from './physics';
+import {
+  getLevelVisualTheme,
+  NULL_RUPTURE_BACKDROP_URL,
+  type LevelVisualTheme,
+} from './themes';
 import { createProceduralTextures, type ProceduralTextureSet } from './textures3d';
 import type {
   BossRuntime,
@@ -216,6 +221,17 @@ export class GlitchboundRenderer3D {
   private bgMachinery: THREE.Group[] = [];
   private dustPoints: THREE.Points | null = null;
   private skyQuadMat: THREE.MeshBasicMaterial | null = null;
+  private matteMeshA: THREE.Mesh | null = null;
+  private matteMeshB: THREE.Mesh | null = null;
+  private matteMatA: THREE.MeshBasicMaterial | null = null;
+  private matteMatB: THREE.MeshBasicMaterial | null = null;
+  private textureLoader = new THREE.TextureLoader();
+  private biomeTextures = new Map<string, THREE.Texture>();
+  private loadingBiomeUrls = new Set<string>();
+  private currentTheme: LevelVisualTheme = getLevelVisualTheme(1);
+  private nullBlend = 0;
+  private legacyTowers: THREE.Object3D[] = [];
+  private moonObjects: THREE.Object3D[] = [];
   private cloudWisps: THREE.Mesh[] = [];
   private cloudMat: THREE.MeshBasicMaterial | null = null;
   private cityMat: THREE.MeshStandardMaterial | null = null;
@@ -426,8 +442,69 @@ export class GlitchboundRenderer3D {
     this.resize();
   }
 
+  private ensureBiomeTexture(url: string, cropY = 1): THREE.Texture | null {
+    const key = `${url}|${cropY}`;
+    const cached = this.biomeTextures.get(key);
+    if (cached) return cached;
+    if (this.loadingBiomeUrls.has(key)) return null;
+    this.loadingBiomeUrls.add(key);
+    this.textureLoader.load(
+      url,
+      (tex) => {
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.generateMipmaps = true;
+        if (cropY < 0.999) {
+          tex.repeat.set(1, cropY);
+          tex.offset.set(0, (1 - cropY) * 0.5);
+        }
+        tex.needsUpdate = true;
+        this.biomeTextures.set(key, tex);
+        this.loadingBiomeUrls.delete(key);
+      },
+      undefined,
+      () => {
+        this.loadingBiomeUrls.delete(key);
+      }
+    );
+    return null;
+  }
+
   private buildNightBackdrop(): void {
-    // 1. Atmospheric Night Sky Gradient Backdrop (replaces flat solid background!)
+    // 0. Asset-driven Panoramic Matte-Painting Backdrop Planes (ECHO active biome + NULL Rupture crossfade)
+    const matteGeo = new THREE.PlaneGeometry(1, 1);
+    this.matteMatA = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      fog: false,
+    });
+    this.matteMeshA = new THREE.Mesh(matteGeo, this.matteMatA);
+    this.matteMeshA.position.set(14, 12, -56);
+    this.matteMeshA.renderOrder = -10;
+    this.matteMeshA.visible = false;
+    this.scene.add(this.matteMeshA);
+
+    this.matteMatB = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      fog: false,
+    });
+    this.matteMeshB = new THREE.Mesh(matteGeo, this.matteMatB);
+    this.matteMeshB.position.set(14, 12, -55);
+    this.matteMeshB.renderOrder = -9;
+    this.matteMeshB.visible = false;
+    this.scene.add(this.matteMeshB);
+
+    // Preload Level 01 & NULL rupture immediately for crisp first-frame presentation
+    this.ensureBiomeTexture(this.currentTheme.backdropUrl, this.currentTheme.backdropCropY);
+    this.ensureBiomeTexture(NULL_RUPTURE_BACKDROP_URL, 1);
+
+    // 1. Atmospheric Night Sky Gradient Fallback (shown until matte artwork finishes decoding)
     this.skyQuadMat = new THREE.MeshBasicMaterial({
       map: this.textures.skyGradientMapA,
       depthWrite: false,
@@ -436,6 +513,7 @@ export class GlitchboundRenderer3D {
     const skyQuad = new THREE.Mesh(new THREE.PlaneGeometry(280, 120), this.skyQuadMat);
     skyQuad.position.set(32, 18, -108);
     this.skyGroup.add(skyQuad);
+    this.legacyTowers.push(skyQuad);
 
     // 2. Crisp optical-bokeh starfield with astronomical color temperatures
     const starCount = 460;
@@ -500,6 +578,7 @@ export class GlitchboundRenderer3D {
     orbitalGrp.position.set(28, -9, -86);
     orbitalGrp.rotation.set(0.32, 0.14, -0.18);
     this.skyGroup.add(orbitalGrp);
+    this.legacyTowers.push(orbitalGrp);
     this.bgMachinery.push(orbitalGrp);
 
     // 4. Luminous full cratered moon + soft radial corona + drifting high-altitude clouds (framed cleanly above skyline!)
@@ -516,6 +595,7 @@ export class GlitchboundRenderer3D {
     );
     moonGlow.position.set(22, 26.5, -80);
     this.skyGroup.add(moonGlow);
+    this.moonObjects.push(moonGlow);
 
     const moon = new THREE.Mesh(
       new THREE.PlaneGeometry(8.2, 8.2),
@@ -529,6 +609,7 @@ export class GlitchboundRenderer3D {
     );
     moon.position.set(22, 26.5, -79);
     this.skyGroup.add(moon);
+    this.moonObjects.push(moon);
 
     this.cloudMat = new THREE.MeshBasicMaterial({
       map: this.textures.cloudWispMap,
@@ -575,11 +656,13 @@ export class GlitchboundRenderer3D {
       arch.position.set(fx, fh * 0.5 - 14.5, fz);
       arch.scale.set(fw, fh, fw * 0.75);
       this.skyGroup.add(arch);
+      this.legacyTowers.push(arch);
       if (i % 3 === 0 && moonGap === 1) {
         const crown = new THREE.Mesh(farBoxGeo, this.farCityMat);
         crown.position.set(fx, fh - 14.5 + 3.0, fz);
         crown.scale.set(fw * 0.44, 6, fw * 0.44);
         this.skyGroup.add(crown);
+        this.legacyTowers.push(crown);
       }
     }
 
@@ -726,12 +809,14 @@ export class GlitchboundRenderer3D {
       }
 
       this.midCityGroup.add(grp);
+      this.legacyTowers.push(grp);
       towers.push({ x, z, topY, w });
 
       if (topY > 6 && this.beacons.length < 18) {
         const b = new THREE.Mesh(beaconGeo, this.beaconMat);
         b.position.set(x, topY + 0.25, z);
         this.midCityGroup.add(b);
+        this.legacyTowers.push(b);
         this.beacons.push(b);
       }
     }
@@ -753,6 +838,7 @@ export class GlitchboundRenderer3D {
             bg.position.set((a.x + b.x) * 0.5, bridgeY, (a.z + b.z) * 0.5);
             bg.rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
             this.midCityGroup.add(bg);
+            this.legacyTowers.push(bg);
           }
         }
       }
@@ -1110,6 +1196,9 @@ export class GlitchboundRenderer3D {
     this.builtLevelId = level.id;
     this.worldH = level.worldHeight;
     this.camInitialized = false;
+    this.currentTheme = getLevelVisualTheme(level.id);
+    this.ensureBiomeTexture(this.currentTheme.backdropUrl, this.currentTheme.backdropCropY);
+    this.ensureBiomeTexture(NULL_RUPTURE_BACKDROP_URL, 1);
 
     // 1. Static & crumble platforms + architectural detailing & environmental storytelling props
     for (const p of level.platforms) {
@@ -1130,14 +1219,14 @@ export class GlitchboundRenderer3D {
           ? 0x3c1828
           : phase === 'A'
             ? 0x13334c
-            : 0x1a2838;
+            : this.currentTheme.platformBodyHex;
       const trimColor = isCrumble
         ? 0xf59e0b
         : phase === 'B'
           ? 0xfb7185
           : phase === 'A'
             ? 0x38bdf8
-            : 0x38bdf8;
+            : this.currentTheme.platformTrimHex;
 
       const bodyGeo = new THREE.BoxGeometry(w, h, SLAB_DEPTH);
       scaleBoxUVs(bodyGeo, w, h, SLAB_DEPTH, 4.4);
@@ -1167,7 +1256,7 @@ export class GlitchboundRenderer3D {
       const capGeo = new THREE.BoxGeometry(w + 0.04, 0.14, SLAB_DEPTH + 0.06);
       scaleBoxUVs(capGeo, w, 0.14, SLAB_DEPTH, 3.6);
       const capMat = new THREE.MeshStandardMaterial({
-        color: isCrumble ? 0x332215 : phase === 'B' ? 0x261020 : 0x0d1724,
+        color: isCrumble ? 0x332215 : phase === 'B' ? 0x261020 : this.currentTheme.platformDeckHex,
         map: phase === 'B' ? this.textures.panelTopDeckB : this.textures.panelTopDeckA,
         roughnessMap: this.textures.panelRoughness,
         roughness: 0.62,
@@ -1818,11 +1907,13 @@ export class GlitchboundRenderer3D {
       this.buildLevel(state.level);
     }
 
+    const theme = this.currentTheme;
     const isB = state.dimension === 'B';
-    const accentHex = state.timeFrozen ? 0x67e8f9 : isB ? 0xf43f5e : 0x38bdf8;
+    const accentHex = state.timeFrozen ? 0x67e8f9 : isB ? 0xf43f5e : theme.platformTrimHex;
     const accentColor = _color.setHex(accentHex);
 
-    // DRAMATIC dual-reality world split: ECHO (cold glacial cyan) vs NULL (crimson rupture!)
+    // DRAMATIC dual-reality world split: active level biome (ECHO) vs crimson rupture (NULL)
+    _targetColorA.setHex(theme.bgColor);
     const targetBg = isB ? _targetColorB : _targetColorA;
     _curBgColor.lerp(targetBg, Math.min(1, dt * 6.5));
     // Subtle distant lightning illumination tint (zero extra lights!)
@@ -1833,7 +1924,7 @@ export class GlitchboundRenderer3D {
       Math.min(1, _curBgColor.b + flashAdd * (isB ? 0.45 : 1.25))
     );
     this.fog.color.copy(this.scene.background as THREE.Color);
-    this.fog.density = state.timeFrozen ? 0.0145 : isB ? 0.012 : 0.0092;
+    this.fog.density = state.timeFrozen ? 0.0135 : isB ? 0.0112 : theme.fogDensity;
 
     const bossEscalation =
       state.boss && state.boss.active && !state.boss.defeated
@@ -1848,15 +1939,57 @@ export class GlitchboundRenderer3D {
         ? 0xf43f5e
         : isB
           ? 0xf43f5e
-          : 0x38bdf8
+          : theme.rimLightHex
     );
-    this.rimLight.intensity = (isB ? 2.15 : 1.45) + bossEscalation + this.lightningFlash * 1.1;
-    this.hemiLight.color.setHex(isB ? 0x8b1e3a : 0x4b80bf);
-    this.keyLight.color.setHex(isB ? 0xffc6d4 : 0xd8ecff);
+    this.rimLight.intensity = (isB ? 2.15 : theme.rimIntensity) + bossEscalation + this.lightningFlash * 1.1;
+    this.hemiLight.color.setHex(isB ? 0x8b1e3a : theme.hemiSkyHex);
+    this.hemiLight.groundColor.setHex(isB ? 0x16030a : theme.hemiGroundHex);
+    this.keyLight.color.setHex(isB ? 0xffc6d4 : theme.keyLightHex);
+    this.keyLight.intensity = isB ? 2.1 : theme.keyLightIntensity;
     this.playerLight.color.setHex(state.rewinding ? 0xf59e0b : accentHex);
 
-    // Swap sky gradient, clouds, and dual megacity facade textures smoothly per dimension!
-    if (this.skyQuadMat) {
+    // Crossfade asset-driven panoramic matte paintings (ECHO level biome <-> NULL rupture!)
+    const targetNullBlend = isB ? 1 : 0;
+    this.nullBlend += (targetNullBlend - this.nullBlend) * Math.min(1, dt * 6.5);
+    const echoTex = this.ensureBiomeTexture(theme.backdropUrl, theme.backdropCropY);
+    const nullTex = this.ensureBiomeTexture(NULL_RUPTURE_BACKDROP_URL, 1);
+    const matteActive = Boolean(echoTex);
+    if (this.matteMeshA && this.matteMatA) {
+      if (echoTex) {
+        if (this.matteMatA.map !== echoTex) {
+          this.matteMatA.map = echoTex;
+          this.matteMatA.needsUpdate = true;
+        }
+        this.matteMatA.opacity = 1 - this.nullBlend * 0.96;
+        this.matteMeshA.visible = this.matteMatA.opacity > 0.01;
+      } else {
+        this.matteMeshA.visible = false;
+      }
+    }
+    if (this.matteMeshB && this.matteMatB) {
+      if (nullTex) {
+        if (this.matteMatB.map !== nullTex) {
+          this.matteMatB.map = nullTex;
+          this.matteMatB.needsUpdate = true;
+        }
+        this.matteMatB.opacity = this.nullBlend;
+        this.matteMeshB.visible = this.nullBlend > 0.01;
+      } else {
+        this.matteMeshB.visible = false;
+      }
+    }
+
+    // Hide blocky primitive backdrop towers, orbital arch, near pylons/fans & moon sprite when painted matte art is live!
+    for (let i = 0; i < this.legacyTowers.length; i++) {
+      this.legacyTowers[i].visible = !matteActive;
+    }
+    for (let i = 0; i < this.moonObjects.length; i++) {
+      this.moonObjects[i].visible = !matteActive;
+    }
+    this.nearBgGroup.visible = !matteActive;
+
+    // Swap sky gradient fallback, clouds, and subtle atmospheric accents per dimension & biome
+    if (this.skyQuadMat && !matteActive) {
       const targetSky = isB ? this.textures.skyGradientMapB : this.textures.skyGradientMapA;
       if (this.skyQuadMat.map !== targetSky) {
         this.skyQuadMat.map = targetSky;
@@ -1865,6 +1998,7 @@ export class GlitchboundRenderer3D {
     }
     if (this.cloudMat) {
       this.cloudMat.color.setHex(isB ? 0xc05270 : 0x7cb0e8);
+      this.cloudMat.opacity = matteActive ? 0.14 : 0.46;
       if (!state.timeFrozen) {
         const cloudMul = state.rewinding ? -1.8 : 1;
         for (let i = 0; i < this.cloudWisps.length; i++) {
@@ -1875,10 +2009,10 @@ export class GlitchboundRenderer3D {
         }
       }
     }
-    if (this.farCityMat) {
+    if (!matteActive && this.farCityMat) {
       this.farCityMat.emissive.setHex(isB ? 0x260813 : 0x0a1c36);
     }
-    if (this.cityMat) {
+    if (!matteActive && this.cityMat) {
       const targetWinMap = isB ? this.textures.cityWindowMapB : this.textures.cityWindowMapA;
       if (this.cityMat.map !== targetWinMap) {
         this.cityMat.map = targetWinMap;
@@ -1888,7 +2022,7 @@ export class GlitchboundRenderer3D {
       this.cityMat.emissive.setHex(isB ? 0xf43f5e : 0x3b82f6);
       this.cityMat.emissiveIntensity = isB ? 1.08 : 0.78;
     }
-    if (this.cityCurtainMat) {
+    if (!matteActive && this.cityCurtainMat) {
       const targetCurtainMap = isB ? this.textures.cityCurtainMapB : this.textures.cityCurtainMapA;
       if (this.cityCurtainMat.map !== targetCurtainMap) {
         this.cityCurtainMat.map = targetCurtainMap;
@@ -1899,18 +2033,19 @@ export class GlitchboundRenderer3D {
       this.cityCurtainMat.emissiveIntensity = isB ? 0.98 : 0.72;
     }
     if (this.lampHaloMat) {
-      this.lampHaloMat.color.setHex(isB ? 0xfb7185 : 0x7dd3fc);
+      this.lampHaloMat.color.setHex(isB ? 0xfb7185 : theme.lampHaloHex);
     }
     if (this.orbitalRingMat) {
-      this.orbitalRingMat.color.setHex(isB ? 0xf43f5e : 0x38bdf8);
-      this.orbitalRingMat.opacity = isB ? 0.42 : 0.28;
+      this.orbitalRingMat.color.setHex(isB ? 0xf43f5e : theme.orbitalHex);
+      this.orbitalRingMat.opacity = matteActive ? (isB ? 0.24 : 0.14) : isB ? 0.42 : 0.28;
     }
     if (this.horizonMistMat) {
-      this.horizonMistMat.color.setHex(isB ? 0xf43f5e : 0x38bdf8);
+      this.horizonMistMat.color.setHex(isB ? 0xf43f5e : theme.mistHex);
+      this.horizonMistMat.opacity = matteActive ? 0.56 : 0.88;
     }
     for (let i = 0; i < this.shaftMats.length; i++) {
-      this.shaftMats[i].color.setHex(state.timeFrozen ? 0x67e8f9 : isB ? 0xf43f5e : 0x38bdf8);
-      this.shaftMats[i].opacity = (isB ? 0.24 : 0.18) + Math.sin(state.worldTime * 0.7 + i * 1.4) * 0.04;
+      this.shaftMats[i].color.setHex(state.timeFrozen ? 0x67e8f9 : isB ? 0xf43f5e : theme.shaftHex);
+      this.shaftMats[i].opacity = (matteActive ? 0.12 : 0.2) + Math.sin(state.worldTime * 0.7 + i * 1.4) * 0.03;
     }
     if (this.beaconMat) {
       const pulse = Math.sin(state.worldTime * 3.8) > 0.25 ? 1 : 0.25;
@@ -2439,7 +2574,7 @@ export class GlitchboundRenderer3D {
     }
     if (this.dustPoints) {
       this.dustPoints.position.y = Math.sin(state.worldTime * 0.32) * 0.65;
-      (this.dustPoints.material as THREE.PointsMaterial).color.setHex(isB ? 0xfb7185 : 0x93c5fd);
+      (this.dustPoints.material as THREE.PointsMaterial).color.setHex(isB ? 0xfb7185 : theme.dustHex);
     }
 
     // Slanted 3D Rain streaks (skip vertex upload when frozen & camera stationary!)
@@ -2481,8 +2616,8 @@ export class GlitchboundRenderer3D {
         }
         this.rainLines.geometry.attributes.position.needsUpdate = true;
       }
-      this.rainMat.color.setHex(state.timeFrozen ? 0xa5f3fc : state.rewinding ? 0xfbbf24 : isB ? 0xfb7185 : 0x7dd3fc);
-      this.rainMat.opacity = state.timeFrozen ? 0.62 : isB ? 0.48 : 0.38;
+      this.rainMat.color.setHex(state.timeFrozen ? 0xa5f3fc : state.rewinding ? 0xfbbf24 : isB ? 0xfb7185 : theme.rainHex);
+      this.rainMat.opacity = state.timeFrozen ? 0.62 : isB ? 0.48 : theme.rainOpacity;
     }
 
     // Rain Splash Rings dancing across visible wet platform decks!
@@ -2890,11 +3025,37 @@ export class GlitchboundRenderer3D {
     this.keyLight.position.set(px + 12, this.camLookY + 22, 18);
     this.keyLight.target.position.set(px, this.camLookY, 0);
 
-    // Multi-layered 2.5D parallax planes (far sky -> mid skyline -> near industrial -> fast foreground framing!)
+    // Multi-layered 2.5D parallax planes (panoramic matte paintings -> far sky -> mid accents -> near pylons -> foreground framing!)
     this.skyGroup.position.x = this.camPosX * 0.62;
     this.midCityGroup.position.x = this.camPosX * 0.36;
     this.nearBgGroup.position.x = this.camPosX * 0.16;
     this.fgParallaxGroup.position.x = -this.camPosX * 0.18;
+
+    if (this.matteMeshA && this.matteMeshB) {
+      const distA = this.camPosZ - -56;
+      const fovRad = (this.camera.fov * Math.PI) / 180;
+      const visH = 2 * distA * Math.tan(fovRad * 0.5);
+      const visW = visH * this.camera.aspect;
+      // Cover viewport generously with 16:9 image aspect preserved & subtle horizontal parallax drift
+      const imgAspect = 16 / 9;
+      let planeW = visW * 1.18;
+      let planeH = planeW / imgAspect;
+      if (planeH < visH * 1.14) {
+        planeH = visH * 1.14;
+        planeW = planeH * imgAspect;
+      }
+      const levelSpanX = Math.max(1, state.level.worldWidth * WORLD_SCALE - 18);
+      const normProg = Math.max(0, Math.min(1, this.camPosX / levelSpanX));
+      const maxDriftX = Math.max(0, (planeW - visW) * 0.42);
+      const driftX = (0.5 - normProg) * maxDriftX * 1.5;
+      const centerX = this.camLookX + driftX;
+      const centerY = this.camLookY + 1.2;
+
+      this.matteMeshA.position.set(centerX, centerY, -56);
+      this.matteMeshA.scale.set(planeW, planeH, 1);
+      this.matteMeshB.position.set(centerX, centerY, -55);
+      this.matteMeshB.scale.set(planeW, planeH, 1);
+    }
 
     this.renderer.render(this.scene, this.camera);
   }
@@ -2950,6 +3111,13 @@ export class GlitchboundRenderer3D {
     this.lampHaloMat?.dispose();
     this.cloudMat?.dispose();
     this.skyQuadMat?.dispose();
+    if (this.matteMeshA) {
+      this.matteMeshA.geometry.dispose();
+    }
+    this.matteMatA?.dispose();
+    this.matteMatB?.dispose();
+    this.biomeTextures.forEach((tex) => tex.dispose());
+    this.biomeTextures.clear();
     if (this.starPoints) {
       this.starPoints.geometry.dispose();
       (this.starPoints.material as THREE.Material).dispose();
