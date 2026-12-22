@@ -203,17 +203,116 @@ input[type="range"].gb-slider::-moz-range-thumb {
 }
 
 .gb-hud-frame::before {
-  top: -1px;
-  left: -1px;
-  border-top: 1.5px solid var(--gb-accent, #38bdf8);
-  border-left: 1.5px solid var(--gb-accent, #38bdf8);
+  top: 0;
+  left: 0;
+  border-top: 2px solid var(--gb-accent, #38bdf8);
+  border-left: 2px solid var(--gb-accent, #38bdf8);
 }
 
 .gb-hud-frame::after {
-  bottom: -1px;
-  right: -1px;
-  border-bottom: 1.5px solid var(--gb-accent, #38bdf8);
-  border-right: 1.5px solid var(--gb-accent, #38bdf8);
+  bottom: 0;
+  right: 0;
+  border-bottom: 2px solid var(--gb-accent, #38bdf8);
+  border-right: 2px solid var(--gb-accent, #38bdf8);
+}
+
+/* Crisp chamfered architectural silhouette for primary CTAs, HUD panels & touch pads */
+.gb-chamfer {
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+}
+
+.gb-chamfer-sm {
+  clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 7px 100%, 0 calc(100% - 7px));
+}
+
+/* Left-side atmospheric gradient scrim ensuring razor legibility over the live 3D city */
+.gb-title-scrim {
+  background:
+    linear-gradient(
+      95deg,
+      rgba(2, 7, 16, 0.88) 0%,
+      rgba(2, 8, 18, 0.62) 34%,
+      rgba(2, 8, 18, 0.16) 58%,
+      rgba(2, 8, 18, 0) 76%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(2, 7, 16, 0.24) 0%,
+      rgba(2, 7, 16, 0) 22%,
+      rgba(2, 7, 16, 0) 78%,
+      rgba(2, 7, 16, 0.72) 100%
+    );
+}
+
+/* Segmented energy meter overlay ticks (pure CSS gradient mask, zero extra DOM nodes) */
+.gb-seg-mask {
+  mask-image: repeating-linear-gradient(
+    to right,
+    #000 0px,
+    #000 11px,
+    transparent 11px,
+    transparent 13px
+  );
+  -webkit-mask-image: repeating-linear-gradient(
+    to right,
+    #000 0px,
+    #000 11px,
+    transparent 11px,
+    transparent 13px
+  );
+}
+
+/* Tactile specular hover sheen for primary action buttons */
+.gb-cta-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.gb-cta-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.28) 50%, transparent 75%);
+  transform: translate3d(-115%, 0, 0);
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.gb-cta-sheen:hover::after {
+  transform: translate3d(115%, 0, 0);
+}
+
+@keyframes gb-rise {
+  from { opacity: 0; transform: translate3d(0, 12px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+.gb-stagger-1 { animation: gb-rise 420ms cubic-bezier(0.16, 1, 0.3, 1) 40ms both; }
+.gb-stagger-2 { animation: gb-rise 420ms cubic-bezier(0.16, 1, 0.3, 1) 120ms both; }
+.gb-stagger-3 { animation: gb-rise 420ms cubic-bezier(0.16, 1, 0.3, 1) 190ms both; }
+.gb-stagger-4 { animation: gb-rise 420ms cubic-bezier(0.16, 1, 0.3, 1) 260ms both; }
+
+/* Subtle underline slide accent for menu navigation links */
+.gb-nav-link {
+  position: relative;
+}
+
+.gb-nav-link::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 2px;
+  height: 1px;
+  background-color: #38bdf8;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.gb-nav-link:hover::after,
+.gb-nav-link:focus-visible::after {
+  transform: scaleX(1);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -222,8 +321,16 @@ input[type="range"].gb-slider::-moz-range-thumb {
   .gb-modal-enter,
   .gb-rim-pulse,
   .gb-scan-band,
-  .gb-scan-band-null {
+  .gb-scan-band-null,
+  .gb-stagger-1,
+  .gb-stagger-2,
+  .gb-stagger-3,
+  .gb-stagger-4 {
     animation: none !important;
+  }
+  .gb-cta-sheen::after,
+  .gb-nav-link::after {
+    transition: none !important;
   }
 }
 

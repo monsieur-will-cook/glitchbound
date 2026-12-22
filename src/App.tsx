@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CreditsModal } from './components/CreditsModal';
 import { EndingModal } from './components/EndingModal';
 import { GameHUD } from './components/GameHUD';
@@ -11,6 +11,8 @@ import { GlitchboundEngine } from './game/engine';
 import { LEVELS } from './game/levels';
 import { clearSaveData, loadSaveData } from './game/save';
 import type { HUDSnapshot, SaveData } from './game/types';
+
+const MAX_FRAGMENTS = LEVELS.reduce((sum, lvl) => sum + lvl.fragments.length, 0);
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -36,11 +38,15 @@ export default function App() {
     };
   }, []);
 
-  const totalCollectedFragments = LEVELS.reduce(
-    (sum, lvl) => sum + (save.levels[lvl.id]?.fragmentsCollected.length ?? 0),
-    0
+  const totalCollectedFragments = useMemo(
+    () =>
+      LEVELS.reduce(
+        (sum, lvl) => sum + (save.levels[lvl.id]?.fragmentsCollected.length ?? 0),
+        0
+      ),
+    [save]
   );
-  const maxFragments = LEVELS.reduce((sum, lvl) => sum + lvl.fragments.length, 0);
+  const maxFragments = MAX_FRAGMENTS;
 
   return (
     <main className="relative w-full h-full overflow-hidden bg-[#060e1a]">

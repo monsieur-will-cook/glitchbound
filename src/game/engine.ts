@@ -56,6 +56,7 @@ import type {
   LevelDef,
   MovingPlatformRuntime,
   ObserverRuntime,
+  PlatformDef,
   PlayerRuntime,
   Rect,
   SaveData,
@@ -103,6 +104,12 @@ export class GlitchboundEngine {
   private crumbles: CrumbleRuntime[] = [];
   private observers: ObserverRuntime[] = [];
   private crates: CrateRuntime[] = [];
+  private platformById = new Map<string, PlatformDef>();
+  private crumbleMapCache = new Map<string, CrumbleRuntime>();
+  private worldSolidsCache: Rect[] = [];
+  private playerSolidsCache: Rect[] = [];
+  private crateOtherSolidsCache: Rect[] = [];
+  private movingRectCache: Rect[] = [];
   private boss: BossRuntime | null = null;
   private bossBanner: string | null = null;
   private bossBannerTimer = 0;
@@ -191,7 +198,12 @@ export class GlitchboundEngine {
     this.handleKeyUpBound = this.handleKeyUp.bind(this);
     this.handleBlurBound = this.clearHeldInputs.bind(this);
     this.handleVisibilityBound = () => {
-      if (document.hidden) this.clearHeldInputs();
+      if (document.hidden) {
+        this.clearHeldInputs();
+      } else {
+        this.lastTimestamp = performance.now();
+        this.physicsAccum = 0;
+      }
     };
     this.handleFirstPointerBound = () => {
       this.audio.unlock();
@@ -352,6 +364,11 @@ export class GlitchboundEngine {
     this.checkpointPos = { x: spawnX, y: spawnY, gravity: spawnGrav };
     this.player = this.makePlayer(spawnX, spawnY, spawnGrav);
 
+    this.platformById.clear();
+    for (const p of this.level.platforms) {
+      this.platformById.set(p.id, p);
+    }
+
     this.movingPlatforms = this.level.movingPlatforms.map((def) => ({
       def,
       x: def.ax,
@@ -361,6 +378,12 @@ export class GlitchboundEngine {
       progress: 0,
       dir: 1,
       pauseTimer: 0,
+    }));
+    this.movingRectCache = this.movingPlatforms.map((mp) => ({
+      x: mp.x,
+      y: mp.y,
+      w: mp.def.w,
+      h: mp.def.h,
     }));
 
     this.crumbles = this.level.platforms
@@ -385,6 +408,7 @@ export class GlitchboundEngine {
       grounded: false,
       gravityDir: 1,
       impactFlash: 0,
+      bounce: def.bounce ?? 0.32,
     }));
 
     this.audio.setBossMode(false, 1);
@@ -669,6 +693,15 @@ export class GlitchboundEngine {
     this.lastTimestamp = performance.now();
     const tick = () => {
       if (this.disposed) return;
+      if (typeof document !== 'undefined' && document.hidden) {
+        this.lastTimestamp = performance.now();
+        if (this.renderer3d.isSoftwareGl) {
+          this.timeoutId = window.setTimeout(tick, 120);
+        } else {
+          this.rafId = requestAnimationFrame(tick);
+        }
+        return;
+      }
       const now = performance.now();
       const rawDt = (now - this.lastTimestamp) / 1000;
       this.lastTimestamp = now;
@@ -719,13 +752,9 @@ export class GlitchboundEngine {
       this.updateScarf(dt);
       this.particles.update(dt);
       // Settle title screen crates gently onto floor
-      const titleSolids = this.collectSolidRects(false);
+      const titleSolids = this.collectSolidRects(false, this.worldSolidsCache);
       for (const c of this.crates) {
-        stepCratePhysics(
-          Object.assign(c, { bounce: c.def.bounce ?? 0.32 }),
-          dt,
-          titleSolids
-        );
+        stepCratePhysics(c as CrateRuntime & { bounce: number }, dt, titleSolids);
       }
       return;
     }
@@ -960,22 +989,25 @@ export class GlitchboundEngine {
       this.updateCrumbles(dt);
     }
 
-    // Static world solids (without crates)
-    const worldSolids = this.collectSolidRects(false);
+    // Static world solids (without crates, zero heap allocations!)
+    const worldSolids = this.collectSolidRects(false, this.worldSolidsCache);
 
     // Step dynamic physics crates when not frozen
     if (!timeFrozen) {
-      for (const c of this.crates) {
+      for (let i = 0; i < this.crates.length; i++) {
+        const c = this.crates[i];
         if (!isPhaseActive(c.def.phase, this.dimension)) continue;
-        // Include other active crates for stacking
-        const otherSolids = [...worldSolids];
-        for (const other of this.crates) {
-          if (other.def.id === c.def.id) continue;
+        // Include other active crates for stacking using pooled array
+        const otherSolids = this.crateOtherSolidsCache;
+        otherSolids.length = 0;
+        for (let s = 0; s < worldSolids.length; s++) otherSolids.push(worldSolids[s]);
+        for (let j = 0; j < this.crates.length; j++) {
+          if (i === j) continue;
+          const other = this.crates[j];
           if (!isPhaseActive(other.def.phase, this.dimension)) continue;
           otherSolids.push(other);
         }
-        const target = Object.assign(c, { bounce: c.def.bounce ?? 0.32 });
-        const impact = stepCratePhysics(target, dt, otherSolids);
+        const impact = stepCratePhysics(c as CrateRuntime & { bounce: number }, dt, otherSolids);
         if (impact > 0.25) {
           this.audio.playLand(impact * 0.7);
           this.particles.burst(
@@ -1002,7 +1034,7 @@ export class GlitchboundEngine {
     }
 
     // Collect solids including active crates so player can stand/jump on crates!
-    const playerSolids = this.collectSolidRects(true);
+    const playerSolids = this.collectSolidRects(true, this.playerSolidsCache);
 
     // Update player & push impulses against crates
     this.updatePlayer(dt, input, playerSolids, timeFrozen);
@@ -1020,34 +1052,49 @@ export class GlitchboundEngine {
     this.emitHUDThrottled(dt);
   }
 
-  private collectSolidRects(includeCrates: boolean): Rect[] {
-    const solids: Rect[] = [];
-    const crumbleMap = new Map<string, CrumbleRuntime>();
-    for (const c of this.crumbles) crumbleMap.set(c.id, c);
+  private collectSolidRects(includeCrates: boolean, target?: Rect[]): Rect[] {
+    const solids = target ?? [];
+    solids.length = 0;
+    this.crumbleMapCache.clear();
+    for (let i = 0; i < this.crumbles.length; i++) {
+      const c = this.crumbles[i];
+      this.crumbleMapCache.set(c.id, c);
+    }
 
-    for (const p of this.level.platforms) {
+    for (let i = 0; i < this.level.platforms.length; i++) {
+      const p = this.level.platforms[i];
       if (!isPhaseActive(p.phase, this.dimension)) continue;
-      const c = crumbleMap.get(p.id);
+      const c = this.crumbleMapCache.get(p.id);
       if (c && c.state === 'broken') continue;
       solids.push(p);
     }
 
-    for (const mp of this.movingPlatforms) {
+    for (let i = 0; i < this.movingPlatforms.length; i++) {
+      const mp = this.movingPlatforms[i];
       if (!isPhaseActive(mp.def.phase, this.dimension)) continue;
-      solids.push({ x: mp.x, y: mp.y, w: mp.def.w, h: mp.def.h });
+      const rect = this.movingRectCache[i];
+      rect.x = mp.x;
+      rect.y = mp.y;
+      solids.push(rect);
     }
 
-    for (const d of this.level.doors) {
+    for (let i = 0; i < this.level.doors.length; i++) {
+      const d = this.level.doors[i];
       if (d.openInDimensionB && this.dimension === 'B') continue;
       let isOpen = false;
-      for (const s of this.level.switches) {
-        if (s.targetDoorId === d.id && this.activeSwitches.has(s.id)) isOpen = true;
+      for (let j = 0; j < this.level.switches.length; j++) {
+        const s = this.level.switches[j];
+        if (s.targetDoorId === d.id && this.activeSwitches.has(s.id)) {
+          isOpen = true;
+          break;
+        }
       }
       if (!isOpen) solids.push(d);
     }
 
     if (includeCrates) {
-      for (const c of this.crates) {
+      for (let i = 0; i < this.crates.length; i++) {
+        const c = this.crates[i];
         if (!isPhaseActive(c.def.phase, this.dimension)) continue;
         solids.push(c);
       }
@@ -1087,7 +1134,7 @@ export class GlitchboundEngine {
     for (const c of this.crumbles) {
       if (c.state === 'shaking') {
         c.timer += dt;
-        const p = this.level.platforms.find((pl) => pl.id === c.id);
+        const p = this.platformById.get(c.id);
         const delay = p?.crumbleDelay ?? 0.65;
         if (c.timer >= delay) {
           c.state = 'broken';
@@ -1782,13 +1829,15 @@ export class GlitchboundEngine {
       mp.y = mp.def.ay + (mp.def.by - mp.def.ay) * ease;
     });
 
-    s.crumbles.forEach((c) => {
-      const target = this.crumbles.find((x) => x.id === c.id);
+    for (let i = 0; i < s.crumbles.length; i++) {
+      const c = s.crumbles[i];
+      const byIdx = this.crumbles[i];
+      const target = byIdx && byIdx.id === c.id ? byIdx : this.crumbles.find((x) => x.id === c.id);
       if (target) {
         target.state = c.state;
         target.timer = c.timer;
       }
-    });
+    }
 
     s.observers.forEach((o, idx) => {
       const obs = this.observers[idx];

@@ -291,6 +291,7 @@ export interface CrateRuntime {
   gravityDir: GravityDir;
   /** Subtle flash when hit or bounced */
   impactFlash: number;
+  bounce?: number;
 }
 
 export interface LevelDef {

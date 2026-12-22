@@ -8,10 +8,15 @@ export interface PlayerRig {
   rightLeg: THREE.Group;
   leftArm: THREE.Group;
   rightArm: THREE.Group;
+  coatLeft: THREE.Mesh;
+  coatRight: THREE.Mesh;
+  packRing: THREE.Mesh;
   visorMat: THREE.MeshStandardMaterial;
   trimMat: THREE.MeshStandardMaterial;
   auraRing: THREE.Mesh;
   stasisDome: THREE.Mesh;
+  stasisNodes: THREE.Group;
+  grvStreaks: THREE.Group;
   scarfMeshes: THREE.Mesh[];
   contactShadow: THREE.Mesh;
 }
@@ -21,170 +26,216 @@ export function buildPlayerRig(shadowTex: THREE.CanvasTexture): PlayerRig {
   const body = new THREE.Group();
   root.add(body);
 
+  // Strong material value/roughness contrast so THE RUNNER reads crisply at gameplay scale
   const suitMat = new THREE.MeshStandardMaterial({
-    color: 0x0d1724,
-    metalness: 0.7,
-    roughness: 0.32,
-    envMapIntensity: 1.4,
+    color: 0x162436,
+    metalness: 0.62,
+    roughness: 0.36,
+    envMapIntensity: 1.5,
   });
   const plateMat = new THREE.MeshStandardMaterial({
-    color: 0x20344b,
-    metalness: 0.65,
-    roughness: 0.28,
-    envMapIntensity: 1.35,
+    color: 0x3b5878,
+    metalness: 0.78,
+    roughness: 0.22,
+    envMapIntensity: 1.85,
   });
   const coatMat = new THREE.MeshStandardMaterial({
-    color: 0x0b121c,
-    metalness: 0.28,
-    roughness: 0.72,
+    color: 0x0a111c,
+    metalness: 0.16,
+    roughness: 0.84,
     side: THREE.DoubleSide,
   });
   const trimMat = new THREE.MeshStandardMaterial({
     color: 0x38bdf8,
     emissive: 0x38bdf8,
-    emissiveIntensity: 2.1,
+    emissiveIntensity: 2.2,
     roughness: 0.14,
     metalness: 0.8,
   });
   const visorMat = new THREE.MeshStandardMaterial({
     color: 0xf4faff,
     emissive: 0x7dd3fc,
-    emissiveIntensity: 2.6,
+    emissiveIntensity: 2.75,
     roughness: 0.04,
     metalness: 0.95,
-    envMapIntensity: 1.8,
+    envMapIntensity: 2.0,
   });
 
-  // Sleek tapered athletic torso (inverted trapezoid silhouette!)
+  // Slightly scaled-up heroic athletic proportions for instant readability
+  body.scale.setScalar(1.08);
+
+  // Tapered waist & armored utility belt
   const waist = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 0.26), suitMat);
   waist.position.set(0, 0.68, 0);
   waist.castShadow = true;
   body.add(waist);
 
-  const upperTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.17, 0.42, 6), plateMat);
-  upperTorso.position.set(0.02, 0.94, 0);
-  upperTorso.scale.set(1.02, 1, 0.82);
+  const belt = new THREE.Mesh(new THREE.BoxGeometry(0.37, 0.065, 0.31), plateMat);
+  belt.position.set(0.01, 0.75, 0);
+  body.add(belt);
+  const beltBuckle = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.11), trimMat);
+  beltBuckle.position.set(0.19, 0.75, 0);
+  body.add(beltBuckle);
+
+  // Sculpted inverted-trapezoid chest armor + pectoral plates
+  const upperTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.17, 0.44, 6), plateMat);
+  upperTorso.position.set(0.02, 0.96, 0);
+  upperTorso.scale.set(1.05, 1, 0.86);
   upperTorso.castShadow = true;
   body.add(upperTorso);
 
-  // Glowing reactor core diamond on chest & spine conduit strip
+  const chestGuard = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.26, 0.34), suitMat);
+  chestGuard.position.set(0.14, 0.98, 0);
+  chestGuard.rotation.z = -0.14;
+  body.add(chestGuard);
+
+  // Glowing reactor core diamond on sternum & recessed spine conduit strip
   const chestCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), visorMat);
-  chestCore.position.set(0.21, 0.95, 0);
-  chestCore.scale.set(0.6, 1.15, 1.0);
+  chestCore.position.set(0.24, 0.97, 0);
+  chestCore.scale.set(0.55, 1.2, 0.95);
   body.add(chestCore);
 
-  const spineLight = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.34, 0.08), trimMat);
-  spineLight.position.set(-0.21, 0.93, 0);
+  const spineLight = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.36, 0.075), trimMat);
+  spineLight.position.set(-0.21, 0.95, 0);
   body.add(spineLight);
 
-  // Swept cybernetic collar / cowl mantle
-  const mantle = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.22, 0.14, 8), coatMat);
-  mantle.position.set(-0.02, 1.13, 0);
+  // Layered high-collar cybernetic cowl mantle
+  const mantle = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.23, 0.15, 8), coatMat);
+  mantle.position.set(-0.02, 1.15, 0);
   body.add(mantle);
+  const collarTrim = new THREE.Mesh(new THREE.TorusGeometry(0.235, 0.018, 6, 18), trimMat);
+  collarTrim.rotation.x = Math.PI * 0.5;
+  collarTrim.position.set(-0.01, 1.22, 0);
+  body.add(collarTrim);
 
-  // Sleek flared tactical coat-tails for unmistakable silhouette motion
-  const tailGeo = new THREE.BoxGeometry(0.11, 0.42, 0.16);
-  const tailL = new THREE.Mesh(tailGeo, coatMat);
-  tailL.position.set(-0.14, 0.64, -0.09);
-  tailL.rotation.z = 0.2;
-  const tailR = new THREE.Mesh(tailGeo, coatMat);
-  tailR.position.set(-0.14, 0.64, 0.09);
-  tailR.rotation.z = 0.2;
-  body.add(tailL, tailR);
+  // Articulated swept tactical trench coat-tails (pivot from waist so they billow smoothly!)
+  const makeCoatTail = (zSign: number) => {
+    const g = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.5, 0.19), coatMat);
+    g.geometry.translate(-0.04, -0.24, 0);
+    g.position.set(-0.13, 0.78, zSign * 0.1);
+    g.rotation.z = 0.26;
+    g.rotation.x = zSign * 0.08;
+    // Glowing hem trim line along rear tip
+    const hem = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.035, 0.18), trimMat);
+    hem.position.set(-0.09, -0.47, 0);
+    g.add(hem);
+    return g;
+  };
+  const coatLeft = makeCoatTail(-1);
+  const coatRight = makeCoatTail(1);
+  body.add(coatLeft, coatRight);
 
-  // Minimal angular shoulder fins
-  const finGeo = new THREE.BoxGeometry(0.22, 0.09, 0.14);
+  // Angular beveled shoulder pauldrons with subtle rim edge
+  const finGeo = new THREE.BoxGeometry(0.26, 0.1, 0.17);
   const pLeft = new THREE.Mesh(finGeo, plateMat);
-  pLeft.position.set(-0.02, 1.08, -0.25);
-  pLeft.rotation.set(-0.22, 0, -0.15);
+  pLeft.position.set(-0.01, 1.1, -0.27);
+  pLeft.rotation.set(-0.26, 0, -0.18);
   pLeft.castShadow = true;
   const pRight = new THREE.Mesh(finGeo, plateMat);
-  pRight.position.set(-0.02, 1.08, 0.25);
-  pRight.rotation.set(0.22, 0, -0.15);
+  pRight.position.set(-0.01, 1.1, 0.27);
+  pRight.rotation.set(0.26, 0, -0.18);
   pRight.castShadow = true;
   body.add(pLeft, pRight);
 
-  // Compact high-tech dorsal chronos module (replaces boxy backpack!)
-  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 0.26), suitMat);
-  pack.position.set(-0.23, 0.94, 0);
+  // Sleek dorsal chronos reactor harness with spinning holographic ring
+  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.36, 0.28), suitMat);
+  pack.position.set(-0.23, 0.96, 0);
   pack.rotation.z = 0.14;
   body.add(pack);
-  const packHalo = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.022, 8, 24), trimMat);
-  packHalo.position.set(-0.32, 0.94, 0);
-  packHalo.rotation.y = Math.PI * 0.5;
-  body.add(packHalo);
+  const packPlate = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.28, 0.32), plateMat);
+  packPlate.position.set(-0.3, 0.96, 0);
+  packPlate.rotation.z = 0.14;
+  body.add(packPlate);
 
-  // Sleek sculpted angular cyber-runner Helmet + slanted optical visor slash + antenna fin
+  const packRing = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.024, 8, 24), trimMat);
+  packRing.position.set(-0.36, 0.96, 0);
+  packRing.rotation.y = Math.PI * 0.5;
+  body.add(packRing);
+
+  // Sculpted angular cyber-runner Helmet + crest + twin swept fins + bold slanted optical visor
   const head = new THREE.Group();
-  head.position.set(0.03, 1.33, 0);
-  const helmCore = new THREE.Mesh(new THREE.DodecahedronGeometry(0.23, 0), suitMat);
-  helmCore.scale.set(1.16, 1.02, 0.92);
+  head.position.set(0.03, 1.36, 0);
+  const helmCore = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), plateMat);
+  helmCore.scale.set(1.22, 1.0, 0.92);
   helmCore.castShadow = true;
   head.add(helmCore);
 
-  const helmCrest = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.07, 0.08), plateMat);
-  helmCrest.position.set(-0.06, 0.18, 0);
-  helmCrest.rotation.z = 0.22;
+  // Darker lower chin/jaw guard for layered mask silhouette
+  const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, 0.32), suitMat);
+  jaw.position.set(0.08, -0.09, 0);
+  jaw.rotation.z = 0.12;
+  head.add(jaw);
+
+  const helmCrest = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.075, 0.09), suitMat);
+  helmCrest.position.set(-0.04, 0.2, 0);
+  helmCrest.rotation.z = 0.2;
   head.add(helmCrest);
 
-  // Sleek rear swept cyber-fin
-  const fin = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.05, 0.04), trimMat);
-  fin.position.set(-0.22, 0.14, 0.12);
-  fin.rotation.z = 0.52;
-  head.add(fin);
+  // Twin swept rear cyber-fins (iconic silhouette at gameplay scale!)
+  const finGeoHead = new THREE.BoxGeometry(0.28, 0.045, 0.035);
+  const finL = new THREE.Mesh(finGeoHead, trimMat);
+  finL.position.set(-0.24, 0.14, -0.14);
+  finL.rotation.z = 0.48;
+  const finR = new THREE.Mesh(finGeoHead, trimMat);
+  finR.position.set(-0.24, 0.14, 0.14);
+  finR.rotation.z = 0.48;
+  head.add(finL, finR);
 
-  // Iconic sharp slanted glowing visor slash
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.065, 0.34), visorMat);
-  visor.position.set(0.21, 0.02, 0);
-  visor.rotation.z = -0.18;
+  // Bold wrap-around glowing optical visor slash
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.38), visorMat);
+  visor.position.set(0.22, 0.02, 0);
+  visor.rotation.z = -0.16;
   head.add(visor);
   body.add(head);
 
-  // Long agile tapered legs with glowing ankle/sole thrusters
+  // Long agile tapered legs with armored knee pads, greaves & glowing sole thrusters
   const makeLeg = (zOffset: number) => {
     const g = new THREE.Group();
     g.position.set(0, 0.62, zOffset);
-    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.065, 0.34, 8), suitMat);
+    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.068, 0.34, 8), suitMat);
     thigh.position.y = -0.17;
     thigh.castShadow = true;
     g.add(thigh);
-    const knee = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.09, 0.12), plateMat);
-    knee.position.set(0.04, -0.32, 0);
+    const knee = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.13), plateMat);
+    knee.position.set(0.05, -0.32, 0);
     g.add(knee);
-    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.05, 0.28, 8), plateMat);
+    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.052, 0.29, 8), plateMat);
     shin.position.set(-0.02, -0.45, 0);
     shin.castShadow = true;
     g.add(shin);
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.09, 0.14), suitMat);
-    boot.position.set(0.06, -0.57, 0);
+    const ankleRing = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.035, 0.14), trimMat);
+    ankleRing.position.set(-0.01, -0.52, 0);
+    g.add(ankleRing);
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.095, 0.15), suitMat);
+    boot.position.set(0.07, -0.575, 0);
     g.add(boot);
-    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.032, 0.15), trimMat);
-    sole.position.set(0.06, -0.61, 0);
+    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.036, 0.16), trimMat);
+    sole.position.set(0.07, -0.615, 0);
     g.add(sole);
     return g;
   };
-  const leftLeg = makeLeg(-0.1);
-  const rightLeg = makeLeg(0.1);
+  const leftLeg = makeLeg(-0.105);
+  const rightLeg = makeLeg(0.105);
   body.add(leftLeg, rightLeg);
 
-  // Agile tapered arms with glowing forearm glitch bracers
+  // Agile tapered arms with armored forearm bracers & wrist emitters
   const makeArm = (zOffset: number) => {
     const g = new THREE.Group();
-    g.position.set(0.02, 1.04, zOffset);
-    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.048, 0.42, 8), suitMat);
+    g.position.set(0.02, 1.06, zOffset);
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.05, 0.43, 8), suitMat);
     upper.position.y = -0.2;
     upper.castShadow = true;
     g.add(upper);
-    const bracer = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.17, 0.1), plateMat);
-    bracer.position.set(0.02, -0.33, 0);
+    const bracer = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.19, 0.11), plateMat);
+    bracer.position.set(0.025, -0.33, 0);
     g.add(bracer);
-    const emitter = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.045, 0.11), trimMat);
-    emitter.position.set(0.03, -0.41, 0);
+    const emitter = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.05, 0.125), trimMat);
+    emitter.position.set(0.035, -0.42, 0);
     g.add(emitter);
     return g;
   };
-  const leftArm = makeArm(-0.22);
-  const rightArm = makeArm(0.22);
+  const leftArm = makeArm(-0.23);
+  const rightArm = makeArm(0.23);
   body.add(leftArm, rightArm);
 
   // Reality manipulation aura ring
@@ -198,12 +249,12 @@ export function buildPlayerRig(shadowTex: THREE.CanvasTexture): PlayerRig {
       blending: THREE.AdditiveBlending,
     })
   );
-  auraRing.position.set(0, 0.85, 0);
+  auraRing.position.set(0, 0.9, 0);
   root.add(auraRing);
 
   // Time Freeze glacial stasis dome around protagonist
   const stasisDome = new THREE.Mesh(
-    new THREE.SphereGeometry(1.45, 18, 14),
+    new THREE.SphereGeometry(1.5, 18, 14),
     new THREE.MeshBasicMaterial({
       color: 0x67e8f9,
       wireframe: true,
@@ -213,26 +264,79 @@ export function buildPlayerRig(shadowTex: THREE.CanvasTexture): PlayerRig {
       blending: THREE.AdditiveBlending,
     })
   );
-  stasisDome.position.set(0, 0.85, 0);
+  stasisDome.position.set(0, 0.9, 0);
   root.add(stasisDome);
 
-  // Trailing multi-segment glowing holographic energy scarf ribbon
+  // Rotating hexagonal glacial stasis crystal nodes for FRZ readability
+  const stasisNodes = new THREE.Group();
+  stasisNodes.position.set(0, 0.9, 0);
+  const shardGeo = new THREE.OctahedronGeometry(0.14, 0);
+  shardGeo.scale(0.6, 1.45, 0.6);
+  const shardMat = new THREE.MeshBasicMaterial({
+    color: 0xa5f3fc,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const node = new THREE.Mesh(shardGeo, shardMat);
+    node.position.set(Math.cos(a) * 1.52, (i % 2 === 0 ? 1 : -1) * 0.28, Math.sin(a) * 1.52);
+    node.rotation.set(0.35, -a, 0.22);
+    stasisNodes.add(node);
+  }
+  stasisNodes.visible = false;
+  root.add(stasisNodes);
+
+  // Directional gravity flux streak lines (pulse brightly on GRV inversion / shift)
+  const grvStreaks = new THREE.Group();
+  grvStreaks.position.set(0, 0.95, 0);
+  const streakGeo = new THREE.BoxGeometry(0.055, 1.15, 0.055);
+  const streakMat = new THREE.MeshBasicMaterial({
+    color: 0x2dd4bf,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const streakOffsets: Array<[number, number, number]> = [
+    [-0.95, -0.4, 0.35],
+    [0.92, 0.2, -0.25],
+    [-0.58, 0.55, -0.48],
+    [0.62, -0.5, 0.45],
+    [-1.22, 0.1, -0.1],
+    [1.18, -0.15, 0.12],
+    [-0.25, 0.72, 0.52],
+    [0.28, -0.7, -0.5],
+  ];
+  for (let i = 0; i < streakOffsets.length; i++) {
+    const st = new THREE.Mesh(streakGeo, streakMat);
+    const [ox, oy, oz] = streakOffsets[i];
+    st.position.set(ox, oy, oz);
+    st.scale.y = 0.7 + (i % 3) * 0.32;
+    grvStreaks.add(st);
+  }
+  grvStreaks.visible = false;
+  root.add(grvStreaks);
+
+  // Trailing tapered glowing holographic energy scarf ribbon
   const scarfMeshes: THREE.Mesh[] = [];
-  const scarfGeo = new THREE.BoxGeometry(0.32, 0.055, 0.16);
+  const scarfGeo = new THREE.BoxGeometry(0.34, 0.06, 0.14);
   for (let i = 0; i < 5; i++) {
     const m = new THREE.Mesh(scarfGeo, trimMat);
-    const s = 1 - i * 0.14;
-    m.scale.set(s * 1.35, s, s * 0.9);
+    const s = 1 - i * 0.15;
+    m.scale.set(s * 1.4, s * 0.92, s * 0.85);
     scarfMeshes.push(m);
   }
 
   // Soft radial contact shadow disc
   const contactShadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.75, 1.3),
+    new THREE.PlaneGeometry(1.9, 1.4),
     new THREE.MeshBasicMaterial({
       map: shadowTex,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.82,
       depthWrite: false,
     })
   );
@@ -247,10 +351,15 @@ export function buildPlayerRig(shadowTex: THREE.CanvasTexture): PlayerRig {
     rightLeg,
     leftArm,
     rightArm,
+    coatLeft,
+    coatRight,
+    packRing,
     visorMat,
     trimMat,
     auraRing,
     stasisDome,
+    stasisNodes,
+    grvStreaks,
     scarfMeshes,
     contactShadow,
   };
@@ -275,61 +384,86 @@ export function buildObserverRig(archetype: 'sentinel' | 'phantom' | 'chrono' = 
   const isChrono = archetype === 'chrono';
 
   const hullMat = new THREE.MeshStandardMaterial({
-    color: isPhantom ? 0x20112c : isChrono ? 0x24190d : 0x0d1522,
-    metalness: isPhantom ? 0.4 : 0.72,
-    roughness: isPhantom ? 0.35 : 0.28,
+    color: isPhantom ? 0x20112c : isChrono ? 0x261a0e : 0x111c2b,
+    metalness: isPhantom ? 0.5 : 0.82,
+    roughness: isPhantom ? 0.32 : 0.26,
     transparent: isPhantom,
-    opacity: isPhantom ? 0.85 : 1,
+    opacity: isPhantom ? 0.86 : 1,
+    envMapIntensity: 1.5,
   });
   const baseIris = isPhantom ? 0xe879f9 : isChrono ? 0xfbbf24 : 0x38bdf8;
   const irisMat = new THREE.MeshStandardMaterial({
     color: baseIris,
     emissive: baseIris,
-    emissiveIntensity: 2.2,
-    roughness: 0.15,
-    metalness: 0.5,
+    emissiveIntensity: 2.3,
+    roughness: 0.12,
+    metalness: 0.6,
   });
 
-  // Distinct core silhouette per archetype
+  // Layered armored surveillance chassis
   const coreGeo = isPhantom
-    ? new THREE.TetrahedronGeometry(0.92, 0)
+    ? new THREE.OctahedronGeometry(0.84, 0)
     : isChrono
-      ? new THREE.DodecahedronGeometry(0.76, 0)
-      : new THREE.OctahedronGeometry(0.76, 0);
+      ? new THREE.DodecahedronGeometry(0.78, 0)
+      : new THREE.OctahedronGeometry(0.74, 1);
   const core = new THREE.Mesh(coreGeo, hullMat);
   core.castShadow = !isPhantom;
   root.add(core);
 
-  // Outer rotating containment gimbal rings
+  // Sculpted dorsal/ventral stabilizer fins (breaks bare geometric sphere/poly look!)
   const ringMat = new THREE.MeshStandardMaterial({
-    color: isChrono ? 0x92400e : isPhantom ? 0x581c87 : 0x334155,
-    metalness: 0.85,
-    roughness: 0.25,
+    color: isChrono ? 0x92400e : isPhantom ? 0x6b21a8 : 0x3d516b,
+    metalness: 0.88,
+    roughness: 0.22,
+    envMapIntensity: 1.6,
   });
+  const topFin = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.28, 0.16), ringMat);
+  topFin.position.set(-0.18, 0.72, 0);
+  topFin.rotation.z = 0.28;
+  const botFin = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.24, 0.14), ringMat);
+  botFin.position.set(-0.14, -0.68, 0);
+  botFin.rotation.z = -0.25;
+  root.add(topFin, botFin);
+
+  // Outer notched containment gimbal ring
   const ringOuter = new THREE.Mesh(
-    new THREE.TorusGeometry(isChrono ? 1.24 : 1.12, isChrono ? 0.075 : 0.055, 12, isChrono ? 6 : 48),
+    new THREE.TorusGeometry(isChrono ? 1.28 : 1.15, isChrono ? 0.08 : 0.06, 10, isChrono ? 6 : 36),
     ringMat
   );
+  // 4 mounting clamps on outer gimbal
+  const clampGeo = new THREE.BoxGeometry(0.18, 0.22, 0.2);
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    const cl = new THREE.Mesh(clampGeo, hullMat);
+    cl.position.set(Math.cos(a) * 1.14, Math.sin(a) * 1.14, 0);
+    cl.rotation.z = a;
+    ringOuter.add(cl);
+  }
   root.add(ringOuter);
 
   const ringInner = new THREE.Mesh(
-    new THREE.TorusGeometry(0.92, 0.04, 10, isPhantom ? 4 : 40),
+    new THREE.TorusGeometry(0.94, 0.042, 8, isPhantom ? 4 : 32),
     irisMat
   );
   ringInner.rotation.y = Math.PI * 0.5;
   root.add(ringInner);
 
-  // Expressive Eye & Pupil rotating toward target
+  // Expressive Eye Assembly with armored bezel collar & dark aperture pupil
   const eyePivot = new THREE.Group();
-  const iris = new THREE.Mesh(new THREE.SphereGeometry(0.36, 20, 16), irisMat);
-  iris.position.x = 0.34;
+  const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.075, 8, 20), ringMat);
+  bezel.rotation.y = Math.PI * 0.5;
+  bezel.position.x = 0.52;
+  eyePivot.add(bezel);
+
+  const iris = new THREE.Mesh(new THREE.SphereGeometry(0.36, 18, 14), irisMat);
+  iris.position.x = 0.36;
   eyePivot.add(iris);
 
   const pupil = new THREE.Mesh(
-    new THREE.SphereGeometry(0.16, 16, 12),
-    new THREE.MeshBasicMaterial({ color: 0x05080f })
+    new THREE.SphereGeometry(0.17, 14, 10),
+    new THREE.MeshBasicMaterial({ color: 0x04070d })
   );
-  pupil.position.x = 0.62;
+  pupil.position.x = 0.65;
   eyePivot.add(pupil);
   root.add(eyePivot);
 
@@ -351,7 +485,7 @@ export function buildObserverRig(archetype: 'sentinel' | 'phantom' | 'chrono' = 
   const beamMat = new THREE.MeshBasicMaterial({
     color: 0xf43f5e,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.88,
   });
   const beamGeo = new THREE.CylinderGeometry(0.11, 0.11, 1, 10);
   beamGeo.rotateZ(Math.PI / 2);
@@ -373,99 +507,257 @@ export function buildObserverRig(archetype: 'sentinel' | 'phantom' | 'chrono' = 
 
 export interface BossRig {
   root: THREE.Group;
-  core: THREE.Mesh;
+  core: THREE.Group;
   coreMat: THREE.MeshStandardMaterial;
   irisMat: THREE.MeshStandardMaterial;
+  petals: THREE.Group[];
+  satellites: THREE.Group[];
+  shutterRing: THREE.Mesh;
   shieldRings: THREE.Mesh[];
-  outerGimbal: THREE.Mesh;
+  outerGimbal: THREE.Group;
+  midGimbal: THREE.Group;
   eyePivot: THREE.Group;
+  haloMat: THREE.SpriteMaterial;
+  coreHaloMat: THREE.SpriteMaterial;
+  phaseRing: THREE.Mesh;
   beamMesh: THREE.Mesh;
   beamMat: THREE.MeshBasicMaterial;
   beamMeshB: THREE.Mesh;
   beamMatB: THREE.MeshBasicMaterial;
 }
 
-export function buildBossRig(): BossRig {
+/**
+ * Monumental AI construct — layered obsidian armor hull, 6 articulated aperture petals,
+ * recessed multi-ring optical lens, counter-rotating notched gyroscopic gimbals,
+ * 4 orbiting relay satellites, 4 destructible shield rings, and subtle radial energy halo.
+ */
+export function buildBossRig(glowTex?: THREE.CanvasTexture): BossRig {
   const root = new THREE.Group();
 
   const coreMat = new THREE.MeshStandardMaterial({
-    color: 0x0e1422,
-    metalness: 0.82,
-    roughness: 0.22,
-    emissive: 0x090d16,
+    color: 0x101928,
+    metalness: 0.86,
+    roughness: 0.24,
+    emissive: 0x09101c,
     emissiveIntensity: 0.6,
+    envMapIntensity: 1.65,
+  });
+  const armorMat = new THREE.MeshStandardMaterial({
+    color: 0x2c3f57,
+    metalness: 0.88,
+    roughness: 0.22,
+    envMapIntensity: 1.75,
+  });
+  const darkMetalMat = new THREE.MeshStandardMaterial({
+    color: 0x0b121d,
+    metalness: 0.72,
+    roughness: 0.42,
   });
   const irisMat = new THREE.MeshStandardMaterial({
     color: 0xf43f5e,
     emissive: 0xf43f5e,
-    emissiveIntensity: 2.4,
-    roughness: 0.12,
-    metalness: 0.6,
+    emissiveIntensity: 2.5,
+    roughness: 0.1,
+    metalness: 0.65,
   });
 
-  // Monumental crystalline surveillance core
-  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(1.75, 0), coreMat);
+  // Soft controlled atmospheric halo behind The Observer (never blown out!)
+  const haloMat = new THREE.SpriteMaterial({
+    map: glowTex ?? null,
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const halo = new THREE.Sprite(haloMat);
+  halo.scale.set(11.5, 11.5, 1);
+  halo.position.z = -1.6;
+  root.add(halo);
+
+  // Expanding concentric shockwave ring for awakening & phase shifts
+  const phaseRing = new THREE.Mesh(
+    new THREE.TorusGeometry(2.6, 0.14, 10, 48),
+    new THREE.MeshBasicMaterial({
+      color: 0xf43f5e,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+  );
+  phaseRing.visible = false;
+  root.add(phaseRing);
+
+  // Layered reactor core assembly
+  const core = new THREE.Group();
+  const innerSphere = new THREE.Mesh(new THREE.IcosahedronGeometry(1.55, 1), coreMat);
+  core.add(innerSphere);
+
+  // Heavy equatorial cooling collar & ribbed spine bands
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(1.82, 1.82, 0.42, 12), armorMat);
+  collar.rotation.z = Math.PI * 0.5;
+  core.add(collar);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.22, 0.28), darkMetalMat);
+    rib.position.set(0, Math.cos(a) * 1.62, Math.sin(a) * 1.62);
+    rib.rotation.x = a;
+    core.add(rib);
+  }
   root.add(core);
 
-  const outerGimbal = new THREE.Mesh(
-    new THREE.TorusGeometry(2.55, 0.12, 10, 42),
-    new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.88, roughness: 0.2 })
-  );
+  // Primary notched outer gyroscopic gimbal ring
+  const outerGimbal = new THREE.Group();
+  const gRing = new THREE.Mesh(new THREE.TorusGeometry(2.65, 0.14, 10, 48), armorMat);
+  outerGimbal.add(gRing);
+  const finGeo = new THREE.BoxGeometry(0.45, 0.68, 0.26);
+  const tickGeo = new THREE.BoxGeometry(0.14, 0.22, 0.3);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const isMajor = i % 2 === 0;
+    const node = new THREE.Mesh(isMajor ? finGeo : tickGeo, isMajor ? darkMetalMat : irisMat);
+    node.position.set(Math.cos(a) * (isMajor ? 2.75 : 2.52), Math.sin(a) * (isMajor ? 2.75 : 2.52), 0);
+    node.rotation.z = a + Math.PI * 0.5;
+    outerGimbal.add(node);
+  }
   root.add(outerGimbal);
 
-  // 4 destructible shield rings representing HP (4 -> 3 -> 2 -> 1 -> 0)
+  // Secondary tilted counter-rotating mechanical stabilizer ring
+  const midGimbal = new THREE.Group();
+  const mRing = new THREE.Mesh(new THREE.TorusGeometry(2.22, 0.085, 8, 36), darkMetalMat);
+  midGimbal.add(mRing);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    const pod = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.44, 0.28), armorMat);
+    pod.position.set(Math.cos(a) * 2.22, Math.sin(a) * 2.22, 0);
+    pod.rotation.z = a;
+    midGimbal.add(pod);
+  }
+  midGimbal.rotation.y = 0.55;
+  root.add(midGimbal);
+
+  // 4 destructible translucent shield rings representing HP (4 -> 3 -> 2 -> 1 -> 0)
   const shieldColors = [0x38bdf8, 0xc084fc, 0xf59e0b, 0xf43f5e];
   const shieldRings: THREE.Mesh[] = [];
   for (let i = 0; i < 4; i++) {
-    const r = 2.95 + i * 0.44;
+    const r = 3.15 + i * 0.42;
     const mat = new THREE.MeshStandardMaterial({
       color: shieldColors[i],
       emissive: shieldColors[i],
-      emissiveIntensity: 1.4,
+      emissiveIntensity: 1.45,
       transparent: true,
-      opacity: 0.78,
-      roughness: 0.2,
+      opacity: 0.76,
+      roughness: 0.18,
     });
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.065, 8, 36), mat);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.06, 8, 42), mat);
     ring.rotation.x = i * 0.65;
     ring.rotation.y = i * 0.85;
     root.add(ring);
     shieldRings.push(ring);
   }
 
-  // Expressive glowing boss eye
+  // 4 floating satellite relay pylons orbiting in formation around The Observer
+  const satellites: THREE.Group[] = [];
+  const satBodyGeo = new THREE.OctahedronGeometry(0.32, 0);
+  const satRingGeo = new THREE.TorusGeometry(0.46, 0.035, 6, 16);
+  for (let i = 0; i < 4; i++) {
+    const sg = new THREE.Group();
+    const sBody = new THREE.Mesh(satBodyGeo, armorMat);
+    const sRing = new THREE.Mesh(satRingGeo, irisMat);
+    const sFin = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.95, 0.14), darkMetalMat);
+    sg.add(sBody, sRing, sFin);
+    root.add(sg);
+    satellites.push(sg);
+  }
+
+  // Expressive Eye Assembly with 6 Articulated Aperture Armor Petals + Shutter Ring
   const eyePivot = new THREE.Group();
-  const iris = new THREE.Mesh(new THREE.SphereGeometry(0.88, 18, 14), irisMat);
+  const bezel = new THREE.Mesh(new THREE.TorusGeometry(1.06, 0.14, 10, 28), armorMat);
+  bezel.rotation.y = Math.PI * 0.5;
+  bezel.position.x = 1.15;
+  eyePivot.add(bezel);
+
+  const shutterRing = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.05, 6, 6), irisMat);
+  shutterRing.rotation.y = Math.PI * 0.5;
+  shutterRing.position.x = 1.24;
+  eyePivot.add(shutterRing);
+
+  const iris = new THREE.Mesh(new THREE.SphereGeometry(0.84, 20, 16), irisMat);
   iris.position.x = 0.72;
   eyePivot.add(iris);
 
   const pupil = new THREE.Mesh(
-    new THREE.SphereGeometry(0.38, 14, 10),
+    new THREE.SphereGeometry(0.36, 14, 10),
     new THREE.MeshBasicMaterial({ color: 0x03050a })
   );
   pupil.position.x = 1.42;
   eyePivot.add(pupil);
+
+  // Crisp inner optical core flare behind the eye aperture
+  const coreHaloMat = new THREE.SpriteMaterial({
+    map: glowTex ?? null,
+    color: 0xf43f5e,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const coreHalo = new THREE.Sprite(coreHaloMat);
+  coreHalo.scale.set(4.2, 4.2, 1);
+  coreHalo.position.set(1.55, 0, 0);
+  eyePivot.add(coreHalo);
+
+  // 6 mechanical aperture armor petals framing the central lens (open wide on attacks!)
+  const petals: THREE.Group[] = [];
+  const petalBladeGeo = new THREE.BoxGeometry(0.95, 0.42, 0.18);
+  petalBladeGeo.translate(0.45, 0.18, 0);
+  for (let i = 0; i < 6; i++) {
+    const holder = new THREE.Group();
+    const angle = (i / 6) * Math.PI * 2;
+    holder.rotation.x = angle;
+    const pivot = new THREE.Group();
+    pivot.position.set(1.05, 1.05, 0);
+    const blade = new THREE.Mesh(petalBladeGeo, armorMat);
+    const tipTrim = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.06, 0.2), irisMat);
+    tipTrim.position.set(0.76, 0.36, 0);
+    blade.add(tipTrim);
+    pivot.add(blade);
+    holder.add(pivot);
+    eyePivot.add(holder);
+    petals.push(pivot);
+  }
   root.add(eyePivot);
 
-  // Lethal beam laser cylinders (primary + secondary for Phase 4 dual_sweep)
+  // Dual lethal plasma beam cylinders (primary + secondary for Phase 4 dual_sweep)
   const beamMat = new THREE.MeshBasicMaterial({
     color: 0xf43f5e,
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.9,
   });
-  const beamGeo = new THREE.CylinderGeometry(0.18, 0.18, 1, 10);
+  const beamGeo = new THREE.CylinderGeometry(0.2, 0.2, 1, 10);
   beamGeo.rotateZ(Math.PI / 2);
   const beamMesh = new THREE.Mesh(beamGeo, beamMat);
+  const beamCore = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.08, 0.08, 1, 8).rotateZ(Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0xffffff })
+  );
+  beamMesh.add(beamCore);
   beamMesh.visible = false;
 
   const beamMatB = new THREE.MeshBasicMaterial({
     color: 0xf59e0b,
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.9,
   });
-  const beamGeoB = new THREE.CylinderGeometry(0.18, 0.18, 1, 10);
+  const beamGeoB = new THREE.CylinderGeometry(0.19, 0.19, 1, 10);
   beamGeoB.rotateZ(Math.PI / 2);
   const beamMeshB = new THREE.Mesh(beamGeoB, beamMatB);
+  const beamCoreB = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.075, 0.075, 1, 8).rotateZ(Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0xfff7ed })
+  );
+  beamMeshB.add(beamCoreB);
   beamMeshB.visible = false;
 
   return {
@@ -473,9 +765,16 @@ export function buildBossRig(): BossRig {
     core,
     coreMat,
     irisMat,
+    petals,
+    satellites,
+    shutterRing,
     shieldRings,
     outerGimbal,
+    midGimbal,
     eyePivot,
+    haloMat,
+    coreHaloMat,
+    phaseRing,
     beamMesh,
     beamMat,
     beamMeshB,
@@ -493,23 +792,23 @@ export function buildCrateMesh(size: number, phase: string | undefined): {
   const accentHex = isB ? 0xfb7185 : isA ? 0x38bdf8 : 0xf59e0b;
 
   const bodyMat = new THREE.MeshStandardMaterial({
-    color: isB ? 0x2b1725 : 0x1a2838,
-    metalness: 0.58,
-    roughness: 0.44,
-    envMapIntensity: 1.15,
+    color: isB ? 0x261220 : 0x162230,
+    metalness: 0.56,
+    roughness: 0.48,
+    envMapIntensity: 1.2,
   });
   const bracketMat = new THREE.MeshStandardMaterial({
-    color: 0x52657c,
+    color: 0x4b5f78,
     metalness: 0.88,
     roughness: 0.22,
-    envMapIntensity: 1.35,
+    envMapIntensity: 1.45,
   });
   const edgeMat = new THREE.MeshStandardMaterial({
     color: accentHex,
     emissive: accentHex,
-    emissiveIntensity: 1.25,
-    roughness: 0.2,
-    metalness: 0.65,
+    emissiveIntensity: 1.35,
+    roughness: 0.18,
+    metalness: 0.7,
   });
 
   // Main containment block
@@ -518,32 +817,41 @@ export function buildCrateMesh(size: number, phase: string | undefined): {
   core.receiveShadow = true;
   group.add(core);
 
-  // Corner bumper frame bars (top/bottom + vertical corner struts)
-  const frameThick = size * 0.12;
-  const xBarGeo = new THREE.BoxGeometry(size * 1.04, frameThick, size * 1.04);
+  // Heavy top/bottom bumper collars + 4 vertical corner struts
+  const frameThick = size * 0.13;
+  const xBarGeo = new THREE.BoxGeometry(size * 1.05, frameThick, size * 1.05);
   const topBar = new THREE.Mesh(xBarGeo, bracketMat);
-  topBar.position.y = size * 0.44;
+  topBar.position.y = size * 0.435;
   const botBar = new THREE.Mesh(xBarGeo, bracketMat);
-  botBar.position.y = -size * 0.44;
+  botBar.position.y = -size * 0.435;
   group.add(topBar, botBar);
 
-  // Glowing side core strips on both Z and X faces
+  const strutGeo = new THREE.BoxGeometry(size * 0.14, size * 0.96, size * 0.14);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const st = new THREE.Mesh(strutGeo, bracketMat);
+      st.position.set(sx * size * 0.45, 0, sz * size * 0.45);
+      group.add(st);
+    }
+  }
+
+  // Glowing containment frame strips recessed into outer steel
   const coreStripZ = new THREE.Mesh(
-    new THREE.BoxGeometry(size * 0.44, size * 0.44, size * 1.01),
+    new THREE.BoxGeometry(size * 0.44, size * 0.44, size * 1.0),
     edgeMat
   );
   const coreStripX = new THREE.Mesh(
-    new THREE.BoxGeometry(size * 1.02, size * 0.44, size * 0.44),
+    new THREE.BoxGeometry(size * 1.01, size * 0.44, size * 0.44),
     edgeMat
   );
   group.add(coreStripZ, coreStripX);
 
   const innerDarkZ = new THREE.Mesh(
-    new THREE.BoxGeometry(size * 0.28, size * 0.28, size * 1.04),
+    new THREE.BoxGeometry(size * 0.28, size * 0.28, size * 1.03),
     bodyMat
   );
   const innerDarkX = new THREE.Mesh(
-    new THREE.BoxGeometry(size * 1.05, size * 0.28, size * 0.28),
+    new THREE.BoxGeometry(size * 1.04, size * 0.28, size * 0.28),
     bodyMat
   );
   group.add(innerDarkZ, innerDarkX);
@@ -551,59 +859,81 @@ export function buildCrateMesh(size: number, phase: string | undefined): {
   return { group, edgeMat };
 }
 
-export function buildTerminalMesh(): THREE.Group {
+export function buildTerminalMesh(screenTex?: THREE.CanvasTexture): THREE.Group {
   const g = new THREE.Group();
   const bodyMat = new THREE.MeshStandardMaterial({
     color: 0x101c2b,
     metalness: 0.72,
-    roughness: 0.34,
+    roughness: 0.36,
+    envMapIntensity: 1.3,
+  });
+  const trimMetal = new THREE.MeshStandardMaterial({
+    color: 0x3b4f68,
+    metalness: 0.85,
+    roughness: 0.24,
   });
   const screenMat = new THREE.MeshStandardMaterial({
-    color: 0x38bdf8,
+    color: screenTex ? 0xe0f2fe : 0x38bdf8,
+    map: screenTex ?? null,
     emissive: 0x38bdf8,
-    emissiveIntensity: 2.0,
-    roughness: 0.12,
+    emissiveMap: screenTex ?? null,
+    emissiveIntensity: screenTex ? 1.6 : 1.9,
+    roughness: 0.14,
   });
   const holoMat = new THREE.MeshBasicMaterial({
     color: 0x7dd3fc,
+    map: screenTex ?? null,
     transparent: true,
-    opacity: 0.32,
+    opacity: screenTex ? 0.56 : 0.32,
     side: THREE.DoubleSide,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
 
-  const base = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.18, 0.85), bodyMat);
+  // Stepped reinforced base plinth
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.18, 0.92), trimMetal);
   base.position.y = 0.09;
   g.add(base);
 
-  const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.48, 0.46), bodyMat);
+  // Angled industrial console housing
+  const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.72, 1.46, 0.48), bodyMat);
   pillar.position.y = 0.82;
   pillar.castShadow = true;
   g.add(pillar);
 
-  const screen = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.36, 0.5), screenMat);
-  screen.position.y = 1.24;
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.56, 0.58), trimMetal);
+  hood.position.set(0, 1.34, 0.04);
+  g.add(hood);
+
+  // Crisp glowing data readout screen (procedural UI!)
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.42), screenMat);
+  screen.position.set(0, 1.34, 0.34);
   g.add(screen);
 
-  // Floating holographic data projection pane above the console!
-  const holo = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.58), holoMat);
-  holo.position.set(0, 2.02, 0.05);
+  // Twin side armored conduit fins
+  const finL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.1, 0.32), trimMetal);
+  finL.position.set(-0.42, 0.72, -0.02);
+  const finR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.1, 0.32), trimMetal);
+  finR.position.set(0.42, 0.72, -0.02);
+  g.add(finL, finR);
+
+  // Floating holographic data projection pane above the console
+  const holo = new THREE.Mesh(new THREE.PlaneGeometry(1.06, 0.64), holoMat);
+  holo.position.set(0, 2.08, 0.05);
   g.add(holo);
-  const holoBorder = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.025, 0.03), screenMat);
-  holoBorder.position.set(0, 2.31, 0.05);
-  g.add(holoBorder);
-  const holoBorderBot = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.025, 0.03), screenMat);
-  holoBorderBot.position.set(0, 1.73, 0.05);
-  g.add(holoBorderBot);
+  const barMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const holoBorder = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.026, 0.03), barMat);
+  holoBorder.position.set(0, 2.41, 0.05);
+  const holoBorderBot = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.026, 0.03), barMat);
+  holoBorderBot.position.set(0, 1.75, 0.05);
+  g.add(holoBorder, holoBorderBot);
 
-  const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.65, 8), bodyMat);
-  antenna.position.set(0.32, 1.72, -0.1);
-  g.add(antenna);
-
+  // Telemetry antenna mast + beacon tip
+  const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.032, 0.72, 8), trimMetal);
+  antenna.position.set(0.36, 1.88, -0.14);
   const tip = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), screenMat);
-  tip.position.set(0.32, 2.06, -0.1);
-  g.add(tip);
+  tip.position.set(0.36, 2.26, -0.14);
+  g.add(antenna, tip);
 
   return g;
 }
@@ -615,33 +945,52 @@ export function buildCheckpointMesh(): {
 } {
   const group = new THREE.Group();
   const baseMat = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    metalness: 0.65,
-    roughness: 0.4,
+    color: 0x1a2636,
+    metalness: 0.72,
+    roughness: 0.36,
+  });
+  const finMat = new THREE.MeshStandardMaterial({
+    color: 0x3a4d66,
+    metalness: 0.85,
+    roughness: 0.24,
   });
   const beaconMat = new THREE.MeshStandardMaterial({
     color: 0x64748b,
     emissive: 0x334155,
     emissiveIntensity: 0.6,
-    roughness: 0.25,
-    metalness: 0.5,
+    roughness: 0.2,
+    metalness: 0.6,
   });
 
-  const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.66, 0.22, 8), baseMat);
-  pedestal.position.y = 0.11;
+  const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.74, 0.24, 8), baseMat);
+  pedestal.position.y = 0.12;
   group.add(pedestal);
 
-  const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.9, 0.28), baseMat);
-  post.position.y = 1.05;
+  const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.95, 0.28), baseMat);
+  post.position.y = 1.08;
   post.castShadow = true;
   group.add(post);
 
-  const strip = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.5, 0.32), beaconMat);
-  strip.position.y = 1.05;
+  // Twin side stabilizer fins
+  const finL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.25, 0.22), finMat);
+  finL.position.set(-0.22, 0.85, 0);
+  finL.rotation.z = -0.14;
+  const finR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.25, 0.22), finMat);
+  finR.position.set(0.22, 0.85, 0);
+  finR.rotation.z = 0.14;
+  group.add(finL, finR);
+
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.56, 0.32), beaconMat);
+  strip.position.y = 1.08;
   group.add(strip);
 
-  const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), beaconMat);
-  beacon.position.y = 2.38;
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.04, 6, 16), finMat);
+  collar.rotation.x = Math.PI * 0.5;
+  collar.position.y = 2.04;
+  group.add(collar);
+
+  const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), beaconMat);
+  beacon.position.y = 2.48;
   group.add(beacon);
 
   return { group, beacon, beaconMat };
@@ -658,16 +1007,16 @@ export function buildFragmentMesh(phase: string | undefined, secret = false): {
   const coreMat = new THREE.MeshStandardMaterial({
     color: 0xeef5fc,
     emissive: col,
-    emissiveIntensity: secret ? 2.6 : 2.2,
-    roughness: 0.1,
-    metalness: 0.85,
+    emissiveIntensity: secret ? 2.5 : 2.1,
+    roughness: 0.08,
+    metalness: 0.88,
   });
   const outerMat = new THREE.MeshStandardMaterial({
     color: col,
     emissive: col,
     emissiveIntensity: secret ? 1.4 : 0.9,
     roughness: 0.2,
-    metalness: 0.7,
+    metalness: 0.72,
     wireframe: !secret,
   });
 
@@ -678,7 +1027,7 @@ export function buildFragmentMesh(phase: string | undefined, secret = false): {
   group.add(core);
 
   const outer = new THREE.Mesh(
-    new THREE.TorusGeometry(secret ? 0.68 : 0.56, secret ? 0.055 : 0.04, 8, secret ? 6 : 24),
+    new THREE.TorusGeometry(secret ? 0.68 : 0.56, secret ? 0.055 : 0.042, 8, secret ? 6 : 24),
     outerMat
   );
   group.add(outer);
@@ -694,9 +1043,15 @@ export function buildExitPortalMesh(w: number, h: number, lockCount: number): {
 } {
   const group = new THREE.Group();
   const frameMat = new THREE.MeshStandardMaterial({
-    color: 0x0f1a28,
-    metalness: 0.75,
-    roughness: 0.35,
+    color: 0x101c2c,
+    metalness: 0.76,
+    roughness: 0.36,
+    envMapIntensity: 1.4,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0x3f546e,
+    metalness: 0.86,
+    roughness: 0.24,
   });
   const fieldMat = new THREE.MeshBasicMaterial({
     color: 0x34d399,
@@ -705,17 +1060,34 @@ export function buildExitPortalMesh(w: number, h: number, lockCount: number): {
     side: THREE.DoubleSide,
   });
 
-  // Left & Right solid jamb pillars
-  const jambGeo = new THREE.BoxGeometry(0.38, h + 0.4, 1.35);
+  // Monumental beveled gateway jambs + angled buttress fins
+  const jambGeo = new THREE.BoxGeometry(0.46, h + 0.52, 1.42);
   const jambL = new THREE.Mesh(jambGeo, frameMat);
-  jambL.position.set(-w * 0.5 - 0.18, h * 0.5, 0);
+  jambL.position.set(-w * 0.5 - 0.22, h * 0.5, 0);
   jambL.castShadow = true;
   const jambR = new THREE.Mesh(jambGeo, frameMat);
-  jambR.position.set(w * 0.5 + 0.18, h * 0.5, 0);
+  jambR.position.set(w * 0.5 + 0.22, h * 0.5, 0);
   jambR.castShadow = true;
-  const lintel = new THREE.Mesh(new THREE.BoxGeometry(w + 0.85, 0.42, 1.45), frameMat);
-  lintel.position.set(0, h + 0.18, 0);
-  group.add(jambL, jambR, lintel);
+  const buttressGeo = new THREE.BoxGeometry(0.28, h * 0.72, 1.1);
+  const butL = new THREE.Mesh(buttressGeo, trimMat);
+  butL.position.set(-w * 0.5 - 0.52, h * 0.36, 0);
+  butL.rotation.z = -0.09;
+  const butR = new THREE.Mesh(buttressGeo, trimMat);
+  butR.position.set(w * 0.5 + 0.52, h * 0.36, 0);
+  butR.rotation.z = 0.09;
+
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(w + 1.18, 0.48, 1.56), trimMat);
+  lintel.position.set(0, h + 0.24, 0);
+  group.add(jambL, jambR, butL, butR, lintel);
+
+  // Subtle glowing vertical jamb light rails
+  const railMat = new THREE.MeshBasicMaterial({ color: 0x34d399 });
+  const railGeo = new THREE.BoxGeometry(0.065, h, 0.08);
+  const railL = new THREE.Mesh(railGeo, railMat);
+  railL.position.set(-w * 0.5 - 0.02, h * 0.5, 0.72);
+  const railR = new THREE.Mesh(railGeo, railMat);
+  railR.position.set(w * 0.5 + 0.02, h * 0.5, 0.72);
+  group.add(railL, railR);
 
   // Energy vortex plane
   const field = new THREE.Mesh(new THREE.PlaneGeometry(w, h), fieldMat);
@@ -724,13 +1096,13 @@ export function buildExitPortalMesh(w: number, h: number, lockCount: number): {
 
   // Rotating ring inside portal
   const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(Math.min(w, h) * 0.36, 0.06, 8, 28),
+    new THREE.TorusGeometry(Math.min(w, h) * 0.36, 0.062, 8, 28),
     new THREE.MeshBasicMaterial({ color: 0xeef5fc })
   );
   ring.position.set(0, h * 0.5, 0.08);
   group.add(ring);
 
-  // Optional lock status cubes above portal
+  // Optional lock status cubes mounted above portal lintel
   const lockMats: THREE.MeshStandardMaterial[] = [];
   if (lockCount > 0) {
     const gap = 0.65;
@@ -739,12 +1111,12 @@ export function buildExitPortalMesh(w: number, h: number, lockCount: number): {
       const m = new THREE.MeshStandardMaterial({
         color: 0x334155,
         emissive: 0xf43f5e,
-        emissiveIntensity: 1.2,
+        emissiveIntensity: 1.35,
         roughness: 0.25,
       });
       lockMats.push(m);
       const pip = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.32), m);
-      pip.position.set(startX + i * gap, h + 0.85, 0);
+      pip.position.set(startX + i * gap, h + 0.88, 0);
       group.add(pip);
     }
   }

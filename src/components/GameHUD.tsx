@@ -175,7 +175,7 @@ export function GameHUD({
       <div className="flex items-start justify-between gap-4 px-3 sm:px-5 pt-1">
         {/* Top-left cluster: Sector + Progress + Fragments */}
         <div
-          className="gb-hud-frame flex flex-col gap-1.5 border border-slate-400/20 px-3.5 py-2 transition-colors duration-200"
+          className="gb-hud-frame gb-chamfer-sm flex flex-col gap-1.5 border border-slate-400/24 px-3.5 py-2 transition-colors duration-200"
           style={
             {
               backgroundColor: dimBg,
@@ -261,15 +261,15 @@ export function GameHUD({
             )}
           </div>
 
-          {/* Ability Energy Bar */}
+          {/* Segmented Ability Energy Bar */}
           <div className="flex items-center gap-2 mt-0.5">
             <span
-              className="font-mono text-[9px] tracking-[0.14em] uppercase shrink-0"
+              className="font-mono text-[9px] font-semibold tracking-[0.16em] uppercase shrink-0"
               style={{ color: hud.recharging ? '#34d399' : energyRatio < 0.25 ? '#fb7185' : '#94a3b8' }}
             >
               {hud.recharging ? 'CHG' : 'NRG'}
             </span>
-            <div className="flex-1 h-[5px] bg-slate-800/80 border border-slate-600/35 overflow-hidden">
+            <div className="flex-1 h-[6px] bg-slate-900/90 border border-slate-600/40 overflow-hidden gb-seg-mask">
               <div
                 className="h-full transition-transform duration-100 origin-left"
                 style={{
@@ -278,7 +278,7 @@ export function GameHUD({
                 }}
               />
             </div>
-            <span className="font-mono text-[9px] tabular-nums text-slate-300 w-7 text-right shrink-0">
+            <span className="font-mono text-[9px] font-semibold tabular-nums text-slate-200 w-7 text-right shrink-0">
               {Math.round(hud.energy)}
             </span>
           </div>
@@ -298,20 +298,20 @@ export function GameHUD({
         {/* Top-center Boss Health Bar (visible on desktop/tablet inside bar during boss fight) */}
         {hud.boss && (
           <div
-            className="gb-hud-frame hidden md:flex flex-col items-center gap-1.5 border border-[#f43f5e]/40 px-5 py-2 min-w-[280px] max-w-sm"
+            className="gb-hud-frame gb-chamfer hidden md:flex flex-col items-center gap-1.5 border border-[#f43f5e]/45 px-6 py-2.5 min-w-[300px] max-w-sm shadow-[0_0_24px_rgba(244,63,94,0.16)]"
             style={
               {
-                backgroundColor: 'rgba(14, 5, 11, 0.86)',
+                backgroundColor: 'rgba(12, 4, 10, 0.90)',
                 '--gb-accent': bossAccent,
               } as CSSProperties
             }
           >
             <div className="w-full flex items-center justify-between gap-4">
-              <span className="font-display text-xs font-bold tracking-[0.18em] text-slate-100 uppercase">
+              <span className="font-display text-[13px] font-bold tracking-[0.22em] text-slate-50 uppercase">
                 {hud.boss.name}
               </span>
               <span
-                className="font-mono text-[10px] font-semibold tracking-[0.14em] uppercase"
+                className="font-mono text-[10px] font-bold tracking-[0.16em] uppercase"
                 style={{ color: hud.boss.defeated ? '#34d399' : bossAccent }}
               >
                 {hud.boss.defeated ? 'DEFEATED' : PHASE_ROMAN[hud.boss.phase]}
@@ -323,10 +323,11 @@ export function GameHUD({
                 return (
                   <div
                     key={idx}
-                    className="h-2 border transition-colors duration-200"
+                    className="h-2.5 border transition-colors duration-200"
                     style={{
-                      backgroundColor: filled ? bossAccent : 'rgba(30, 41, 59, 0.75)',
-                      borderColor: filled ? 'rgba(255,255,255,0.28)' : 'rgba(100,116,139,0.35)',
+                      backgroundColor: filled ? bossAccent : 'rgba(30, 41, 59, 0.8)',
+                      borderColor: filled ? 'rgba(255,255,255,0.34)' : 'rgba(100,116,139,0.35)',
+                      boxShadow: filled ? `0 0 10px ${bossAccent}66` : 'none',
                     }}
                   />
                 );
@@ -345,7 +346,7 @@ export function GameHUD({
               e.currentTarget.blur();
               onToggleMute();
             }}
-            className="w-10 h-10 sm:w-10 sm:h-10 flex items-center justify-center hover:bg-white/10 border border-slate-400/22 text-slate-200 transition-colors cursor-pointer"
+            className="gb-chamfer-sm w-10 h-10 flex items-center justify-center hover:bg-white/10 active:scale-95 border border-slate-400/26 text-slate-100 transition-all cursor-pointer"
             style={{ backgroundColor: dimBg }}
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -358,7 +359,7 @@ export function GameHUD({
               e.currentTarget.blur();
               onRestart();
             }}
-            className="w-10 h-10 sm:w-10 sm:h-10 flex items-center justify-center hover:bg-white/10 border border-slate-400/22 text-slate-200 transition-colors cursor-pointer"
+            className="gb-chamfer-sm w-10 h-10 flex items-center justify-center hover:bg-white/10 active:scale-95 border border-slate-400/26 text-slate-100 transition-all cursor-pointer"
             style={{ backgroundColor: dimBg }}
           >
             <RotateCcw className="w-4 h-4" />
@@ -371,7 +372,7 @@ export function GameHUD({
               e.currentTarget.blur();
               onPause();
             }}
-            className="w-10 h-10 sm:w-10 sm:h-10 flex items-center justify-center hover:bg-white/10 border border-slate-400/22 text-slate-200 transition-colors cursor-pointer"
+            className="gb-chamfer-sm w-10 h-10 flex items-center justify-center hover:bg-white/10 active:scale-95 border border-slate-400/26 text-slate-100 transition-all cursor-pointer"
             style={{ backgroundColor: dimBg }}
           >
             <Pause className="w-4 h-4" />
@@ -414,10 +415,11 @@ export function GameHUD({
 
         {hud.bossBanner && (
           <div
-            className="px-5 py-2 bg-[#0c0d16]/94 border font-display text-sm sm:text-base font-bold tracking-[0.22em] uppercase shadow-xl gb-modal-enter"
+            className="gb-chamfer px-6 py-2 bg-[#0c0d16]/95 border font-display text-sm sm:text-base font-bold tracking-[0.26em] uppercase shadow-xl gb-modal-enter"
             style={{
               borderColor: hud.boss?.defeated ? '#34d399' : bossAccent,
               color: hud.boss?.defeated ? '#34d399' : '#f8fafc',
+              boxShadow: `0 0 24px ${hud.boss?.defeated ? '#34d39933' : `${bossAccent}33`}`,
             }}
           >
             {hud.bossBanner}
@@ -426,21 +428,21 @@ export function GameHUD({
 
         {hud.deathFlash > 0.1 && hud.lastDeathCause && (
           <div
-            className="px-5 py-2 bg-[#1c070f]/94 border border-[#f43f5e]/60 text-center shadow-xl gb-modal-enter"
+            className="gb-chamfer px-6 py-2.5 bg-[#1c070f]/95 border border-[#f43f5e]/65 text-center shadow-xl gb-modal-enter"
             style={{ opacity: Math.min(1, hud.deathFlash * 1.4) }}
           >
-            <div className="font-display text-xs sm:text-sm font-bold tracking-[0.2em] text-[#fb7185] uppercase">
+            <div className="font-display text-xs sm:text-sm font-bold tracking-[0.22em] text-[#fb7185] uppercase">
               TERMINATED // {hud.lastDeathCause}
             </div>
-            <div className="font-mono text-[10px] tracking-[0.14em] text-slate-300/90 uppercase mt-0.5">
-              Respawning at checkpoint...
+            <div className="font-mono text-[10px] tracking-[0.16em] text-slate-300/90 uppercase mt-0.5">
+              Respawning at checkpoint
             </div>
           </div>
         )}
 
         {hud.checkpointFlash > 0.15 && (
           <div
-            className="px-4 py-1.5 bg-[#0a1d1b]/90 border border-[#34d399]/50 font-mono text-xs tracking-[0.18em] text-[#34d399] uppercase"
+            className="gb-chamfer-sm px-4 py-1.5 bg-[#071c1a]/92 border border-[#34d399]/55 font-mono text-[11px] font-semibold tracking-[0.2em] text-[#34d399] uppercase"
             style={{ opacity: Math.min(1, hud.checkpointFlash * 1.3) }}
           >
             Checkpoint Saved
@@ -448,10 +450,13 @@ export function GameHUD({
         )}
 
         {hud.activeTerminal && (
-          <div className="pointer-events-auto max-w-lg w-full bg-[#09131e]/92 border border-[#38bdf8]/40 px-4 py-3 flex items-start gap-3 shadow-lg gb-modal-enter">
+          <div className="pointer-events-auto gb-chamfer max-w-lg w-full bg-[#07121e]/94 border border-[#38bdf8]/45 px-4 py-3 flex items-start gap-3 shadow-lg gb-modal-enter">
             <div className="flex-1 min-w-0">
-              <div className="font-mono text-[11px] tracking-[0.16em] text-[#38bdf8] uppercase mb-1">
-                {hud.activeTerminal.speaker}
+              <div className="flex items-center gap-2 pb-1.5 mb-1.5 border-b border-slate-600/35">
+                <span className="h-[2px] w-3 bg-[#38bdf8]" aria-hidden="true" />
+                <span className="font-mono text-[10px] font-semibold tracking-[0.2em] text-[#7dd3fc] uppercase">
+                  {hud.activeTerminal.speaker}
+                </span>
               </div>
               <p className="text-sm text-slate-100 leading-relaxed">
                 {hud.activeTerminal.message}
@@ -495,10 +500,11 @@ export function GameHUD({
                   onPointerCancel={() => {
                     if (ab.id === 'rewind') onTouchRewind(false);
                   }}
-                  className={`relative ${touchCls.mobileAbility} flex flex-col items-center justify-center bg-[#0b1623]/88 border overflow-hidden touch-none select-none cursor-pointer`}
+                  className={`gb-chamfer-sm relative ${touchCls.mobileAbility} flex flex-col items-center justify-center bg-[#081320]/90 active:scale-95 border overflow-hidden touch-none select-none cursor-pointer transition-transform`}
                   style={{
                     borderColor: ab.active ? meta.activeColor : 'rgba(148, 163, 184, 0.38)',
                     opacity: ab.availableHere || ab.active ? 1 : 0.48,
+                    boxShadow: ab.active ? `0 0 12px ${meta.activeColor}55` : 'none',
                   }}
                 >
                   <div
@@ -533,7 +539,7 @@ export function GameHUD({
                 onPointerUp={() => onTouchLeft(false)}
                 onPointerCancel={() => onTouchLeft(false)}
                 onPointerLeave={() => onTouchLeft(false)}
-                className={`${touchCls.dpad} flex items-center justify-center bg-[#0b1623]/80 active:bg-[#38bdf8]/35 border border-slate-400/35 text-slate-100 touch-none select-none cursor-pointer`}
+                className={`gb-chamfer-sm ${touchCls.dpad} flex items-center justify-center bg-[#081320]/86 active:bg-[#38bdf8]/35 active:scale-95 border border-slate-400/40 text-slate-100 touch-none select-none cursor-pointer transition-transform`}
               >
                 <ArrowLeft className={touchCls.icon} />
               </button>
@@ -548,7 +554,7 @@ export function GameHUD({
                 onPointerUp={() => onTouchRight(false)}
                 onPointerCancel={() => onTouchRight(false)}
                 onPointerLeave={() => onTouchRight(false)}
-                className={`${touchCls.dpad} flex items-center justify-center bg-[#0b1623]/80 active:bg-[#38bdf8]/35 border border-slate-400/35 text-slate-100 touch-none select-none cursor-pointer`}
+                className={`gb-chamfer-sm ${touchCls.dpad} flex items-center justify-center bg-[#081320]/86 active:bg-[#38bdf8]/35 active:scale-95 border border-slate-400/40 text-slate-100 touch-none select-none cursor-pointer transition-transform`}
               >
                 <ArrowRight className={touchCls.icon} />
               </button>
@@ -560,7 +566,7 @@ export function GameHUD({
           {/* Ability Dock — desktop viewports */}
           {unlockedAbilities.length > 0 && !showTouchControls && (
             <div
-              className="gb-hud-frame flex items-center gap-1.5 border border-slate-400/20 px-2 py-1.5 pointer-events-auto transition-colors duration-200"
+              className="gb-hud-frame gb-chamfer-sm flex items-center gap-1.5 border border-slate-400/24 px-2 py-1.5 pointer-events-auto transition-colors duration-200"
               style={
                 {
                   backgroundColor: dimBg,
@@ -591,21 +597,22 @@ export function GameHUD({
                       if (ab.id === 'rewind') onTouchRewind(false);
                     }}
                     onClick={(e) => e.currentTarget.blur()}
-                    className="relative w-16 h-[54px] flex flex-col items-center justify-center border transition-colors overflow-hidden cursor-pointer select-none"
+                    className="gb-chamfer-sm relative w-[68px] h-[56px] flex flex-col items-center justify-center border transition-all overflow-hidden cursor-pointer select-none active:scale-95"
                     style={{
                       borderColor: ab.active
                         ? meta.activeColor
                         : isReady
-                          ? 'rgba(148, 163, 184, 0.32)'
+                          ? 'rgba(148, 163, 184, 0.34)'
                           : 'rgba(71, 85, 105, 0.32)',
                       backgroundColor: ab.active
-                        ? 'rgba(24, 34, 48, 0.94)'
-                        : 'rgba(7, 13, 22, 0.80)',
+                        ? 'rgba(22, 32, 46, 0.96)'
+                        : 'rgba(6, 12, 22, 0.84)',
                       opacity: ab.availableHere || ab.active ? 1 : 0.44,
+                      boxShadow: ab.active ? `inset 0 0 14px ${meta.activeColor}33` : 'none',
                     }}
                   >
                     <div
-                      className="absolute inset-x-0 bottom-0 opacity-22 pointer-events-none transition-all duration-100"
+                      className="absolute inset-x-0 bottom-0 opacity-24 pointer-events-none transition-all duration-100"
                       style={{
                         height: `${Math.round(fillPct * 100)}%`,
                         backgroundColor: meta.activeColor,
@@ -615,17 +622,17 @@ export function GameHUD({
                       className="absolute inset-x-0 top-0 h-[2px] pointer-events-none"
                       style={{
                         backgroundColor: ab.active || isReady ? meta.activeColor : 'transparent',
-                        opacity: ab.active ? 1 : 0.55,
+                        opacity: ab.active ? 1 : 0.65,
                       }}
                     />
                     <Icon
                       className="w-4 h-4 mb-0.5 relative z-10"
                       style={{ color: ab.active || isReady ? meta.activeColor : '#64748b' }}
                     />
-                    <span className="font-mono text-[9px] font-semibold tracking-[0.14em] text-slate-200 relative z-10">
+                    <span className="font-mono text-[9px] font-bold tracking-[0.16em] text-slate-100 relative z-10">
                       {ABILITY_CONFIG[ab.id].shortLabel}
                     </span>
-                    <span className="absolute top-1 left-1.5 font-mono text-[8px] text-slate-400/90">
+                    <span className="absolute top-1 left-1.5 font-mono text-[8px] font-semibold text-slate-300/85">
                       {meta.keyLabel}
                     </span>
                   </button>
@@ -660,10 +667,11 @@ export function GameHUD({
                         onPointerCancel={() => {
                           if (ab.id === 'rewind') onTouchRewind(false);
                         }}
-                        className={`relative ${touchCls.tabletAbility} flex flex-col items-center justify-center bg-[#0b1623]/84 border overflow-hidden touch-none select-none cursor-pointer`}
+                        className={`gb-chamfer-sm relative ${touchCls.tabletAbility} flex flex-col items-center justify-center bg-[#081320]/88 active:scale-95 border overflow-hidden touch-none select-none cursor-pointer transition-transform`}
                         style={{
                           borderColor: ab.active ? meta.activeColor : 'rgba(148, 163, 184, 0.35)',
                           opacity: ab.availableHere || ab.active ? 1 : 0.48,
+                          boxShadow: ab.active ? `0 0 12px ${meta.activeColor}55` : 'none',
                         }}
                       >
                         <div
@@ -674,7 +682,7 @@ export function GameHUD({
                           }}
                         />
                         <Icon className="w-4 h-4 relative z-10" style={{ color: meta.activeColor }} />
-                        <span className="font-mono text-[9px] text-slate-200 relative z-10 mt-0.5">
+                        <span className="font-mono text-[9px] font-semibold text-slate-100 relative z-10 mt-0.5">
                           {ABILITY_CONFIG[ab.id].shortLabel}
                         </span>
                       </button>
@@ -694,10 +702,10 @@ export function GameHUD({
                 onPointerUp={() => onTouchJump(false)}
                 onPointerCancel={() => onTouchJump(false)}
                 onPointerLeave={() => onTouchJump(false)}
-                className={`${touchCls.jump} flex flex-col items-center justify-center bg-[#38bdf8]/22 active:bg-[#38bdf8]/48 border border-[#38bdf8]/65 text-slate-100 touch-none select-none cursor-pointer`}
+                className={`gb-chamfer ${touchCls.jump} flex flex-col items-center justify-center bg-[#38bdf8]/24 active:bg-[#38bdf8]/50 active:scale-95 border border-[#38bdf8]/70 text-slate-50 touch-none select-none cursor-pointer transition-transform shadow-[0_0_16px_rgba(56,189,248,0.18)]`}
               >
                 <ArrowUp className={touchCls.icon} />
-                <span className="font-mono text-[9px] tracking-wider uppercase">Jump</span>
+                <span className="font-mono text-[9px] font-semibold tracking-[0.14em] uppercase">Jump</span>
               </button>
             </div>
           ) : (

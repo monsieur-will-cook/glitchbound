@@ -451,6 +451,7 @@ export class AudioManager {
     this.droneFilter = filter;
 
     this.seqTimer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       if (!this.ctx || !this.musicGain || this.ctx.state !== 'running') return;
       if (this.settings.muted || this.settings.master <= 0.01) return;
 
