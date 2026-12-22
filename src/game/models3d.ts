@@ -26,31 +26,31 @@ export function buildPlayerRig(shadowTex: THREE.CanvasTexture): PlayerRig {
   const body = new THREE.Group();
   root.add(body);
 
-  // Strong material value/roughness contrast so THE RUNNER reads crisply at gameplay scale
+  // Strong material value/roughness contrast so THE RUNNER reads crisply in 3D lighting
   const suitMat = new THREE.MeshStandardMaterial({
-    color: 0x162436,
-    metalness: 0.62,
-    roughness: 0.36,
-    envMapIntensity: 1.5,
+    color: 0x1a2a3f,
+    metalness: 0.42,
+    roughness: 0.56,
+    envMapIntensity: 1.15,
   });
   const plateMat = new THREE.MeshStandardMaterial({
-    color: 0x3b5878,
-    metalness: 0.78,
-    roughness: 0.22,
-    envMapIntensity: 1.85,
+    color: 0x4b6e94,
+    metalness: 0.84,
+    roughness: 0.2,
+    envMapIntensity: 2.0,
   });
   const coatMat = new THREE.MeshStandardMaterial({
-    color: 0x0a111c,
-    metalness: 0.16,
-    roughness: 0.84,
+    color: 0x0b1320,
+    metalness: 0.08,
+    roughness: 0.9,
     side: THREE.DoubleSide,
   });
   const trimMat = new THREE.MeshStandardMaterial({
     color: 0x38bdf8,
     emissive: 0x38bdf8,
-    emissiveIntensity: 2.2,
+    emissiveIntensity: 2.1,
     roughness: 0.14,
-    metalness: 0.8,
+    metalness: 0.78,
   });
   const visorMat = new THREE.MeshStandardMaterial({
     color: 0xf4faff,
@@ -58,7 +58,7 @@ export function buildPlayerRig(shadowTex: THREE.CanvasTexture): PlayerRig {
     emissiveIntensity: 2.75,
     roughness: 0.04,
     metalness: 0.95,
-    envMapIntensity: 2.0,
+    envMapIntensity: 2.1,
   });
 
   // Slightly scaled-up heroic athletic proportions for instant readability
@@ -330,18 +330,18 @@ export function buildPlayerRig(shadowTex: THREE.CanvasTexture): PlayerRig {
     scarfMeshes.push(m);
   }
 
-  // Soft radial contact shadow disc
+  // Rich grounded radial contact shadow disc (projected dynamically beneath Runner in mid-air!)
   const contactShadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.9, 1.4),
+    new THREE.PlaneGeometry(2.35, 1.75),
     new THREE.MeshBasicMaterial({
       map: shadowTex,
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.9,
       depthWrite: false,
     })
   );
   contactShadow.rotation.x = -Math.PI / 2;
-  contactShadow.position.y = 0.025;
+  contactShadow.position.y = 0.035;
 
   return {
     root,
@@ -605,6 +605,26 @@ export function buildBossRig(glowTex?: THREE.CanvasTexture): BossRig {
     rib.rotation.x = a;
     core.add(rib);
   }
+  // Recessed glowing reactor containment bands + 4 angled energy conduits
+  const coreGlowBandL = new THREE.Mesh(new THREE.TorusGeometry(1.72, 0.055, 8, 28), irisMat);
+  coreGlowBandL.rotation.y = Math.PI * 0.5;
+  coreGlowBandL.position.x = -0.58;
+  const coreGlowBandR = coreGlowBandL.clone();
+  coreGlowBandR.position.x = 0.58;
+  core.add(coreGlowBandL, coreGlowBandR);
+
+  const conduitGeo = new THREE.CylinderGeometry(0.065, 0.065, 1.95, 8);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+    const cond = new THREE.Mesh(conduitGeo, armorMat);
+    cond.position.set(-0.25, Math.cos(a) * 1.85, Math.sin(a) * 1.85);
+    cond.rotation.x = a;
+    cond.rotation.z = 0.36;
+    const capGlow = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), irisMat);
+    capGlow.position.y = 0.96;
+    cond.add(capGlow);
+    core.add(cond);
+  }
   root.add(core);
 
   // Primary notched outer gyroscopic gimbal ring
@@ -782,9 +802,14 @@ export function buildBossRig(glowTex?: THREE.CanvasTexture): BossRig {
   };
 }
 
-export function buildCrateMesh(size: number, phase: string | undefined): {
+export function buildCrateMesh(
+  size: number,
+  phase: string | undefined,
+  shadowTex?: THREE.CanvasTexture
+): {
   group: THREE.Group;
   edgeMat: THREE.MeshStandardMaterial;
+  shadowMesh: THREE.Mesh;
 } {
   const group = new THREE.Group();
   const isB = phase === 'B';
@@ -856,10 +881,26 @@ export function buildCrateMesh(size: number, phase: string | undefined): {
   );
   group.add(innerDarkZ, innerDarkX);
 
-  return { group, edgeMat };
+  const shadowMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(size * 1.65, size * 1.35),
+    new THREE.MeshBasicMaterial({
+      map: shadowTex ?? null,
+      color: 0x000000,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    })
+  );
+  shadowMesh.rotation.x = -Math.PI / 2;
+
+  return { group, edgeMat, shadowMesh };
 }
 
-export function buildTerminalMesh(screenTex?: THREE.CanvasTexture): THREE.Group {
+export function buildTerminalMesh(
+  screenTex?: THREE.CanvasTexture,
+  shadowTex?: THREE.CanvasTexture,
+  glowTex?: THREE.CanvasTexture
+): THREE.Group {
   const g = new THREE.Group();
   const bodyMat = new THREE.MeshStandardMaterial({
     color: 0x101c2b,
@@ -935,10 +976,37 @@ export function buildTerminalMesh(screenTex?: THREE.CanvasTexture): THREE.Group 
   tip.position.set(0.36, 2.26, -0.14);
   g.add(antenna, tip);
 
+  // Grounded contact AO + soft cyan bounce pool onto wet platform deck
+  if (shadowTex) {
+    const ao = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.4, 1.8),
+      new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.85, depthWrite: false })
+    );
+    ao.rotation.x = -Math.PI / 2;
+    ao.position.y = 0.028;
+    g.add(ao);
+  }
+  if (glowTex) {
+    const pool = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.2, 2.2),
+      new THREE.MeshBasicMaterial({
+        map: glowTex,
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.24,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(0, 0.036, 0.28);
+    g.add(pool);
+  }
+
   return g;
 }
 
-export function buildCheckpointMesh(): {
+export function buildCheckpointMesh(shadowTex?: THREE.CanvasTexture): {
   group: THREE.Group;
   beacon: THREE.Mesh;
   beaconMat: THREE.MeshStandardMaterial;
@@ -993,6 +1061,16 @@ export function buildCheckpointMesh(): {
   beacon.position.y = 2.48;
   group.add(beacon);
 
+  if (shadowTex) {
+    const ao = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.1, 1.7),
+      new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.82, depthWrite: false })
+    );
+    ao.rotation.x = -Math.PI / 2;
+    ao.position.y = 0.028;
+    group.add(ao);
+  }
+
   return { group, beacon, beaconMat };
 }
 
@@ -1035,11 +1113,18 @@ export function buildFragmentMesh(phase: string | undefined, secret = false): {
   return { group, outer, core };
 }
 
-export function buildExitPortalMesh(w: number, h: number, lockCount: number): {
+export function buildExitPortalMesh(
+  w: number,
+  h: number,
+  lockCount: number,
+  shadowTex?: THREE.CanvasTexture,
+  glowTex?: THREE.CanvasTexture
+): {
   group: THREE.Group;
   fieldMat: THREE.MeshBasicMaterial;
   ring: THREE.Mesh;
   lockMats: THREE.MeshStandardMaterial[];
+  floorGlowMat: THREE.MeshBasicMaterial;
 } {
   const group = new THREE.Group();
   const frameMat = new THREE.MeshStandardMaterial({
@@ -1121,5 +1206,28 @@ export function buildExitPortalMesh(w: number, h: number, lockCount: number): {
     }
   }
 
-  return { group, fieldMat, ring, lockMats };
+  // Grounded portal AO shadow & dynamic floor energy bounce pool
+  if (shadowTex) {
+    const ao = new THREE.Mesh(
+      new THREE.PlaneGeometry(w + 2.8, 2.8),
+      new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.84, depthWrite: false })
+    );
+    ao.rotation.x = -Math.PI / 2;
+    ao.position.y = 0.03;
+    group.add(ao);
+  }
+  const floorGlowMat = new THREE.MeshBasicMaterial({
+    map: glowTex ?? null,
+    color: 0x34d399,
+    transparent: true,
+    opacity: 0.36,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const floorGlow = new THREE.Mesh(new THREE.PlaneGeometry(w + 3.6, 3.8), floorGlowMat);
+  floorGlow.rotation.x = -Math.PI / 2;
+  floorGlow.position.set(0, 0.04, 0.55);
+  group.add(floorGlow);
+
+  return { group, fieldMat, ring, lockMats, floorGlowMat };
 }

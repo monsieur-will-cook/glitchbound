@@ -24,6 +24,12 @@ export interface ProceduralTextureSet {
   lightShaftMap: THREE.CanvasTexture;
   hazardChevronMap: THREE.CanvasTexture;
   splashRingMap: THREE.CanvasTexture;
+  concreteColor: THREE.CanvasTexture;
+  concreteRoughness: THREE.CanvasTexture;
+  glassGridMap: THREE.CanvasTexture;
+  corruptFractureMap: THREE.CanvasTexture;
+  aoStripMap: THREE.CanvasTexture;
+  lightConeMap: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -710,14 +716,255 @@ function createHazardChevronTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/**
+ * Matte brutalist poured concrete — aggregate speckle, formwork tie-holes, spalling,
+ * and rain-drip darkening. Clearly non-metallic so it contrasts sharply against steel trims.
+ */
+function createConcreteTexture(): { color: THREE.CanvasTexture; roughness: THREE.CanvasTexture } {
+  const [c, ctx] = makeCanvas(256, 256);
+  ctx.fillStyle = '#6f7782';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle large poured-slab tonal variation
+  for (let i = 0; i < 6; i++) {
+    const px = pseudoNoise(i, 5, 21) * 256;
+    const py = pseudoNoise(i, 13, 29) * 256;
+    const rad = 52 + pseudoNoise(i, 9, 37) * 60;
+    const g = ctx.createRadialGradient(px, py, 8, px, py, rad);
+    const dark = i % 2 === 0;
+    g.addColorStop(0, dark ? 'rgba(20, 24, 30, 0.24)' : 'rgba(195, 206, 220, 0.14)');
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 256, 256);
+  }
+
+  // Horizontal formwork lift lines
+  for (let y = 0; y < 256; y += 64) {
+    ctx.fillStyle = 'rgba(18, 22, 28, 0.42)';
+    ctx.fillRect(0, y, 256, 2);
+    ctx.fillStyle = 'rgba(210, 220, 232, 0.14)';
+    ctx.fillRect(0, y + 2, 256, 1);
+  }
+  ctx.fillStyle = 'rgba(18, 22, 28, 0.34)';
+  ctx.fillRect(128, 0, 2, 256);
+
+  // Tie-rod holes recessed into concrete pours
+  for (let gy = 32; gy < 256; gy += 64) {
+    for (let gx = 32; gx < 256; gx += 64) {
+      ctx.fillStyle = 'rgba(14, 18, 24, 0.65)';
+      ctx.beginPath();
+      ctx.arc(gx, gy, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(220, 230, 242, 0.18)';
+      ctx.fillRect(gx - 2, gy + 3, 4, 1);
+    }
+  }
+
+  // Fine mineral pitting & aggregate speckle
+  for (let i = 0; i < 4200; i++) {
+    const x = (i * 79 + (i % 7) * 5) % 256;
+    const y = (i * 149) % 256;
+    const n = pseudoNoise(x, y, 61);
+    ctx.fillStyle = n > 0.62 ? 'rgba(215, 224, 236, 0.08)' : 'rgba(18, 20, 24, 0.12)';
+    ctx.fillRect(x, y, n > 0.85 ? 3 : 1.5, n > 0.9 ? 2 : 1.5);
+  }
+
+  // Subtle vertical rain stains beneath lift seams
+  for (let i = 0; i < 36; i++) {
+    const sx = pseudoNoise(i, 4, 83) * 256;
+    const sy = (i % 4) * 64;
+    const sh = 32 + pseudoNoise(i, 8, 89) * 56;
+    const sg = ctx.createLinearGradient(0, sy, 0, sy + sh);
+    sg.addColorStop(0, 'rgba(14, 18, 26, 0.34)');
+    sg.addColorStop(1, 'rgba(14, 18, 26, 0)');
+    ctx.fillStyle = sg;
+    ctx.fillRect(sx, sy, 2 + (i % 4), sh);
+  }
+
+  // Hairline structural cracks
+  ctx.strokeStyle = 'rgba(14, 16, 20, 0.42)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(42, 64);
+  ctx.lineTo(54, 82);
+  ctx.lineTo(48, 98);
+  ctx.lineTo(58, 118);
+  ctx.moveTo(192, 128);
+  ctx.lineTo(182, 149);
+  ctx.lineTo(188, 172);
+  ctx.stroke();
+
+  const color = new THREE.CanvasTexture(c);
+  color.colorSpace = THREE.SRGBColorSpace;
+  color.wrapS = THREE.RepeatWrapping;
+  color.wrapT = THREE.RepeatWrapping;
+
+  // High-roughness matte concrete map (darker wet streaks catch subtle sheen)
+  const [rc, rctx] = makeCanvas(128, 128);
+  rctx.fillStyle = '#e0e0e0';
+  rctx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 1600; i++) {
+    const x = (i * 41) % 128;
+    const y = (i * 89) % 128;
+    const v = 195 + Math.floor(pseudoNoise(x, y, 17) * 50);
+    rctx.fillStyle = `rgb(${v},${v},${v})`;
+    rctx.fillRect(x, y, 2, 2);
+  }
+  for (let i = 0; i < 18; i++) {
+    const sx = pseudoNoise(i, 7, 131) * 128;
+    const sh = 40 + pseudoNoise(i, 3, 137) * 70;
+    const g = rctx.createLinearGradient(0, 0, 0, sh);
+    g.addColorStop(0, 'rgba(110, 110, 110, 0.55)');
+    g.addColorStop(1, 'rgba(224, 224, 224, 0)');
+    rctx.fillStyle = g;
+    rctx.fillRect(sx, 0, 3, sh);
+  }
+  const roughness = new THREE.CanvasTexture(rc);
+  roughness.wrapS = THREE.RepeatWrapping;
+  roughness.wrapT = THREE.RepeatWrapping;
+
+  return { color, roughness };
+}
+
+/** Structural glass curtain grid with diagonal specular sheen and illuminated mullions */
+function createGlassGridTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 256);
+  ctx.fillStyle = 'rgba(24, 58, 86, 0.55)';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Diagonal soft environmental reflection bands
+  const sheen = ctx.createLinearGradient(0, 0, 256, 256);
+  sheen.addColorStop(0, 'rgba(186, 230, 253, 0.24)');
+  sheen.addColorStop(0.28, 'rgba(125, 211, 252, 0.04)');
+  sheen.addColorStop(0.52, 'rgba(224, 242, 254, 0.26)');
+  sheen.addColorStop(0.75, 'rgba(14, 116, 144, 0.04)');
+  sheen.addColorStop(1, 'rgba(186, 230, 253, 0.16)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Crisp steel mullions dividing glass bays
+  ctx.strokeStyle = 'rgba(6, 18, 30, 0.85)';
+  ctx.lineWidth = 6;
+  for (let i = 0; i <= 256; i += 64) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, 256);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, i);
+    ctx.lineTo(256, i);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(186, 230, 253, 0.42)';
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i < 256; i += 64) {
+    ctx.strokeRect(i + 5, 5, 54, 54);
+    ctx.strokeRect(i + 5, 69, 54, 54);
+    ctx.strokeRect(i + 5, 133, 54, 54);
+    ctx.strokeRect(i + 5, 197, 54, 54);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
+/** Dark obsidian metal alloy veined with glowing crimson rupture fractures for NULL structures */
+function createCorruptFractureTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 256);
+  ctx.fillStyle = '#180912';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Shattered angular plate shading
+  ctx.strokeStyle = 'rgba(8, 2, 6, 0.85)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(4, 4, 148, 120);
+  ctx.strokeRect(156, 4, 96, 160);
+  ctx.strokeRect(4, 128, 148, 124);
+  ctx.strokeRect(156, 168, 96, 84);
+
+  // Glowing unstable crimson fracture veins
+  const cracks: Array<Array<[number, number]>> = [
+    [[18, 0], [42, 44], [30, 88], [62, 132], [44, 190], [68, 256]],
+    [[168, 24], [148, 72], [174, 118], [138, 162], [164, 210]],
+    [[96, 120], [118, 138], [148, 128]],
+    [[196, 168], [220, 198], [244, 190]],
+  ];
+  for (const path of cracks) {
+    ctx.strokeStyle = 'rgba(244, 63, 94, 0.35)';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    path.forEach(([x, y], idx) => (idx === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 130, 158, 0.92)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    path.forEach(([x, y], idx) => (idx === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
+/** Vertical baked ambient occlusion gradient shadow band beneath cantilevered overhangs */
+function createAOStripTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(64, 128);
+  const g = ctx.createLinearGradient(0, 0, 0, 128);
+  g.addColorStop(0, 'rgba(1, 3, 8, 0.88)');
+  g.addColorStop(0.28, 'rgba(1, 3, 8, 0.56)');
+  g.addColorStop(0.68, 'rgba(1, 3, 8, 0.18)');
+  g.addColorStop(1, 'rgba(1, 3, 8, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 128);
+  return new THREE.CanvasTexture(c);
+}
+
+/** Soft tapered downward volumetric cone for grounded streetlamps & terminal lighting */
+function createLightConeTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(128, 128);
+  const gradX = ctx.createLinearGradient(0, 0, 128, 0);
+  gradX.addColorStop(0, 'rgba(255, 255, 255, 0)');
+  gradX.addColorStop(0.32, 'rgba(255, 255, 255, 0.25)');
+  gradX.addColorStop(0.5, 'rgba(255, 255, 255, 0.45)');
+  gradX.addColorStop(0.68, 'rgba(255, 255, 255, 0.25)');
+  gradX.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = gradX;
+  ctx.fillRect(0, 0, 128, 128);
+
+  ctx.globalCompositeOperation = 'destination-in';
+  const gradY = ctx.createLinearGradient(0, 0, 0, 128);
+  gradY.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
+  gradY.addColorStop(0.55, 'rgba(255, 255, 255, 0.32)');
+  gradY.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = gradY;
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.globalCompositeOperation = 'source-over';
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export function createProceduralTextures(maxAnisotropy: number): ProceduralTextureSet {
-  const panelColorA = createPanelDiffuse('#111c2b', '#050911', '#38bdf8', false);
-  const panelColorB = createPanelDiffuse('#220b16', '#0e0208', '#f43f5e', true);
-  const panelTopDeckA = createTopDeckTexture('#101c2a', '#7dd3fc', 'rgba(175, 212, 248, 0.08)');
-  const panelTopDeckB = createTopDeckTexture('#230e19', '#fb7185', 'rgba(255, 165, 190, 0.08)');
+  const panelColorA = createPanelDiffuse('#1a2a3e', '#050911', '#38bdf8', false);
+  const panelColorB = createPanelDiffuse('#2e101e', '#0e0208', '#f43f5e', true);
+  const panelTopDeckA = createTopDeckTexture('#122030', '#7dd3fc', 'rgba(175, 212, 248, 0.1)');
+  const panelTopDeckB = createTopDeckTexture('#29101c', '#fb7185', 'rgba(255, 165, 190, 0.1)');
   const panelBump = createPanelBump();
-  const panelNormal = createNormalFromBump(panelBump, 3.0);
+  const panelNormal = createNormalFromBump(panelBump, 3.2);
   const panelRoughness = createPanelRoughness();
+  const { color: concreteColor, roughness: concreteRoughness } = createConcreteTexture();
+  const glassGridMap = createGlassGridTexture();
+  const corruptFractureMap = createCorruptFractureTexture();
+  const aoStripMap = createAOStripTexture();
+  const lightConeMap = createLightConeTexture();
   const cityWindowMapA = createCityWindowTexture(false, false);
   const cityWindowMapB = createCityWindowTexture(true, false);
   const cityCurtainMapA = createCityWindowTexture(false, true);
@@ -744,6 +991,10 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     panelBump,
     panelNormal,
     panelRoughness,
+    concreteColor,
+    concreteRoughness,
+    glassGridMap,
+    corruptFractureMap,
     cityWindowMapA,
     cityWindowMapB,
     cityCurtainMapA,
@@ -778,6 +1029,12 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     lightShaftMap,
     hazardChevronMap,
     splashRingMap,
+    concreteColor,
+    concreteRoughness,
+    glassGridMap,
+    corruptFractureMap,
+    aoStripMap,
+    lightConeMap,
     dispose: () => {
       panelColorA.dispose();
       panelColorB.dispose();
@@ -786,6 +1043,12 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
       panelNormal.dispose();
       panelBump.dispose();
       panelRoughness.dispose();
+      concreteColor.dispose();
+      concreteRoughness.dispose();
+      glassGridMap.dispose();
+      corruptFractureMap.dispose();
+      aoStripMap.dispose();
+      lightConeMap.dispose();
       cityWindowMapA.dispose();
       cityWindowMapB.dispose();
       cityCurtainMapA.dispose();

@@ -23,10 +23,10 @@ import {
 } from './physics';
 import {
   getLevelVisualTheme,
-  NULL_RUPTURE_BACKDROP_URL,
   type LevelVisualTheme,
 } from './themes';
 import { createProceduralTextures, type ProceduralTextureSet } from './textures3d';
+import { BiomeWorlds3D, buildSkyDome, type SkyDomeRig } from './world3d';
 import type {
   BossRuntime,
   CrateRuntime,
@@ -39,7 +39,7 @@ import type {
 } from './types';
 
 export const WORLD_SCALE = 1 / 28;
-const SLAB_DEPTH = 2.9;
+const SLAB_DEPTH = 3.6;
 
 // Pre-allocated scratch helpers (zero GC inside render loop!)
 const _mat4 = new THREE.Matrix4();
@@ -160,8 +160,9 @@ interface BuiltPlatform {
   phase: 'both' | 'A' | 'B';
   kind: string;
   group: THREE.Group;
+  bodyMesh: THREE.Mesh;
   bodyMat: THREE.MeshStandardMaterial;
-  cap: THREE.Mesh;
+  decoGroup: THREE.Group;
   trimMat: THREE.MeshStandardMaterial;
   wire: THREE.LineSegments;
 }
@@ -178,14 +179,17 @@ export class GlitchboundRenderer3D {
   private keyLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
   private rimLight: THREE.DirectionalLight;
+  private bounceLight: THREE.DirectionalLight;
   private playerLight: THREE.PointLight;
   private portalLight: THREE.PointLight;
 
   private levelGroup = new THREE.Group();
   private skyGroup = new THREE.Group();
   private midCityGroup = new THREE.Group();
+  private depthMidGroup = new THREE.Group();
   private nearBgGroup = new THREE.Group();
   private fgParallaxGroup = new THREE.Group();
+  private depthForeGroup = new THREE.Group();
   private builtLevelId = -1;
   private worldH = 800;
 
@@ -213,21 +217,15 @@ export class GlitchboundRenderer3D {
   private fragmentMeshes: Array<{ id: string; group: THREE.Group; outer: THREE.Mesh; core: THREE.Mesh; phase: 'both' | 'A' | 'B'; baseY: number }> = [];
   private checkpointMeshes: Array<{ id: string; beacon: THREE.Mesh; beaconMat: THREE.MeshStandardMaterial }> = [];
   private observerRigs: ObserverRig[] = [];
-  private crateMeshes: Array<{ group: THREE.Group; edgeMat: THREE.MeshStandardMaterial; phase: 'both' | 'A' | 'B' }> = [];
+  private crateMeshes: Array<{ group: THREE.Group; edgeMat: THREE.MeshStandardMaterial; shadowMesh: THREE.Mesh; phase: 'both' | 'A' | 'B' }> = [];
   private portalObj: ReturnType<typeof buildExitPortalMesh> | null = null;
   private bossRig: BossRig | null = null;
   private hintSprites: THREE.Sprite[] = [];
   private gravityZoneMeshes: THREE.Mesh[] = [];
   private bgMachinery: THREE.Group[] = [];
   private dustPoints: THREE.Points | null = null;
-  private skyQuadMat: THREE.MeshBasicMaterial | null = null;
-  private matteMeshA: THREE.Mesh | null = null;
-  private matteMeshB: THREE.Mesh | null = null;
-  private matteMatA: THREE.MeshBasicMaterial | null = null;
-  private matteMatB: THREE.MeshBasicMaterial | null = null;
-  private textureLoader = new THREE.TextureLoader();
-  private biomeTextures = new Map<string, THREE.Texture>();
-  private loadingBiomeUrls = new Set<string>();
+  private skyDome: SkyDomeRig | null = null;
+  private biomeWorlds: BiomeWorlds3D | null = null;
   private currentTheme: LevelVisualTheme = getLevelVisualTheme(1);
   private nullBlend = 0;
   private legacyTowers: THREE.Object3D[] = [];
@@ -237,6 +235,10 @@ export class GlitchboundRenderer3D {
   private cityMat: THREE.MeshStandardMaterial | null = null;
   private cityCurtainMat: THREE.MeshStandardMaterial | null = null;
   private farCityMat: THREE.MeshStandardMaterial | null = null;
+  private midArchMat: THREE.MeshStandardMaterial | null = null;
+  private midArchTrimMat: THREE.MeshBasicMaterial | null = null;
+  private farVeilMat: THREE.MeshBasicMaterial | null = null;
+  private midMistMat: THREE.MeshBasicMaterial | null = null;
   private orbitalRingMat: THREE.MeshBasicMaterial | null = null;
   private shaftMats: THREE.MeshBasicMaterial[] = [];
   private beacons: THREE.Mesh[] = [];
@@ -372,22 +374,30 @@ export class GlitchboundRenderer3D {
     this.scene.add(this.keyLight);
     this.scene.add(this.keyLight.target);
 
-    this.rimLight = new THREE.DirectionalLight(0x38bdf8, 1.45);
-    this.rimLight.position.set(-14, 12, -16);
+    this.rimLight = new THREE.DirectionalLight(0x38bdf8, 1.85);
+    this.rimLight.position.set(-14, 14, -15);
     this.scene.add(this.rimLight);
 
+    // Shadowless colored chasm bounce light tying underside trusses & boots to abyss illumination
+    this.bounceLight = new THREE.DirectionalLight(0x255b8f, 0.92);
+    this.bounceLight.position.set(0, -18, 6);
+    this.scene.add(this.bounceLight);
+
     // Active dynamic point lights (budget <= 4)
-    this.playerLight = new THREE.PointLight(0x38bdf8, 6.2, 13.5, 1.35);
+    this.playerLight = new THREE.PointLight(0x38bdf8, 6.2, 14.5, 1.35);
     this.scene.add(this.playerLight);
     this.portalLight = new THREE.PointLight(0x34d399, 9.0, 18, 1.3);
     this.scene.add(this.portalLight);
 
-    // Build multi-layered parallax backdrop: sky -> far arcologies -> mid megacity -> near industrial -> foreground gantry
+    // Build multi-layered 2.5D parallax world: matte sky -> far haze -> viaduct midground -> gameplay slabs -> foreground framing
     this.scene.add(this.skyGroup);
     this.scene.add(this.midCityGroup);
+    this.scene.add(this.depthMidGroup);
     this.scene.add(this.nearBgGroup);
     this.scene.add(this.fgParallaxGroup);
+    this.scene.add(this.depthForeGroup);
     this.buildNightBackdrop();
+    this.buildLayeredDepthArchitecture();
 
     // Protagonist rig
     this.playerRig = buildPlayerRig(this.textures.contactShadowMap);
@@ -442,78 +452,14 @@ export class GlitchboundRenderer3D {
     this.resize();
   }
 
-  private ensureBiomeTexture(url: string, cropY = 1): THREE.Texture | null {
-    const key = `${url}|${cropY}`;
-    const cached = this.biomeTextures.get(key);
-    if (cached) return cached;
-    if (this.loadingBiomeUrls.has(key)) return null;
-    this.loadingBiomeUrls.add(key);
-    this.textureLoader.load(
-      url,
-      (tex) => {
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.minFilter = THREE.LinearMipmapLinearFilter;
-        tex.magFilter = THREE.LinearFilter;
-        tex.generateMipmaps = true;
-        if (cropY < 0.999) {
-          tex.repeat.set(1, cropY);
-          tex.offset.set(0, (1 - cropY) * 0.5);
-        }
-        tex.needsUpdate = true;
-        this.biomeTextures.set(key, tex);
-        this.loadingBiomeUrls.delete(key);
-      },
-      undefined,
-      () => {
-        this.loadingBiomeUrls.delete(key);
-      }
-    );
-    return null;
-  }
-
   private buildNightBackdrop(): void {
-    // 0. Asset-driven Panoramic Matte-Painting Backdrop Planes (ECHO active biome + NULL Rupture crossfade)
-    const matteGeo = new THREE.PlaneGeometry(1, 1);
-    this.matteMatA = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-      fog: false,
-    });
-    this.matteMeshA = new THREE.Mesh(matteGeo, this.matteMatA);
-    this.matteMeshA.position.set(14, 12, -56);
-    this.matteMeshA.renderOrder = -10;
-    this.matteMeshA.visible = false;
-    this.scene.add(this.matteMeshA);
+    // 0. True 3D Spherical Sky Dome (atmospheric scattering ShaderMaterial — ZERO flat image planes!)
+    this.skyDome = buildSkyDome();
+    this.scene.add(this.skyDome.mesh);
 
-    this.matteMatB = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-      fog: false,
-    });
-    this.matteMeshB = new THREE.Mesh(matteGeo, this.matteMatB);
-    this.matteMeshB.position.set(14, 12, -55);
-    this.matteMeshB.renderOrder = -9;
-    this.matteMeshB.visible = false;
-    this.scene.add(this.matteMeshB);
-
-    // Preload Level 01 & NULL rupture immediately for crisp first-frame presentation
-    this.ensureBiomeTexture(this.currentTheme.backdropUrl, this.currentTheme.backdropCropY);
-    this.ensureBiomeTexture(NULL_RUPTURE_BACKDROP_URL, 1);
-
-    // 1. Atmospheric Night Sky Gradient Fallback (shown until matte artwork finishes decoding)
-    this.skyQuadMat = new THREE.MeshBasicMaterial({
-      map: this.textures.skyGradientMapA,
-      depthWrite: false,
-      fog: false,
-    });
-    const skyQuad = new THREE.Mesh(new THREE.PlaneGeometry(280, 120), this.skyQuadMat);
-    skyQuad.position.set(32, 18, -108);
-    this.skyGroup.add(skyQuad);
-    this.legacyTowers.push(skyQuad);
+    // 1. Dedicated real-time 3D monumental biome worlds for Levels 2–5 (Level 1 uses the 3D Megacity below)
+    this.biomeWorlds = new BiomeWorlds3D(this.textures);
+    this.scene.add(this.biomeWorlds.root);
 
     // 2. Crisp optical-bokeh starfield with astronomical color temperatures
     const starCount = 460;
@@ -1147,6 +1093,161 @@ export class GlitchboundRenderer3D {
     return (this.worldH - py) * WORLD_SCALE;
   }
 
+  /**
+   * Dedicated, biome-aware 2.5D midground & foreground architectural layers that sit strictly
+   * BELOW hero focal landmarks so they bridge painted matte backdrops and 3D gameplay slabs
+   * with genuine spatial parallax separation instead of floating boxes on a flat painting.
+   */
+  private buildLayeredDepthArchitecture(): void {
+    // 1. Far aerial-perspective haze veil between matte sky (z=-56) and 3D midground (z=-17)
+    this.farVeilMat = new THREE.MeshBasicMaterial({
+      map: this.textures.horizonMistMap,
+      color: 0x1a4269,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+      fog: false,
+    });
+    const farVeil = new THREE.Mesh(new THREE.PlaneGeometry(240, 26), this.farVeilMat);
+    farVeil.position.set(42, -3.5, -34);
+    this.depthMidGroup.add(farVeil);
+
+    // 2. Low-horizon 3D box-girder viaducts, concrete bridge piers & illuminated service catwalks (z = -17..-10.5)
+    this.midArchMat = new THREE.MeshStandardMaterial({
+      color: 0x0c192b,
+      map: this.textures.concreteColor,
+      roughnessMap: this.textures.concreteRoughness,
+      metalness: 0.22,
+      roughness: 0.82,
+      envMapIntensity: 0.35,
+    });
+    this.midArchTrimMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.62,
+    });
+
+    const deckSpanGeo = new THREE.BoxGeometry(28, 0.85, 2.2);
+    const trussRailGeo = new THREE.BoxGeometry(28, 0.16, 0.3);
+    const pierGeo = new THREE.BoxGeometry(2.1, 24, 2.6);
+    const pierCapGeo = new THREE.BoxGeometry(3.2, 0.72, 3.2);
+    const lampStripGeo = new THREE.BoxGeometry(2.2, 0.08, 0.14);
+
+    // Back viaduct span (deeper layer, z = -17.5, y = 0.2)
+    for (let i = -1; i <= 4; i++) {
+      const x = i * 26;
+      const g = new THREE.Group();
+      g.position.set(x, -1.5 + (i % 2) * 1.4, -17.5);
+      const deck = new THREE.Mesh(deckSpanGeo, this.midArchMat);
+      const rail = new THREE.Mesh(trussRailGeo, this.midArchMat);
+      rail.position.set(0, -1.1, 0.8);
+      const pier = new THREE.Mesh(pierGeo, this.midArchMat);
+      pier.position.set(-12, -12.4, -0.2);
+      const cap = new THREE.Mesh(pierCapGeo, this.midArchMat);
+      cap.position.set(-12, -0.6, -0.2);
+      g.add(deck, rail, pier, cap);
+
+      // Subtle repeating illuminated maintenance bay markers along the viaduct deck
+      for (let li = -1; li <= 1; li++) {
+        const bulb = new THREE.Mesh(lampStripGeo, this.midArchTrimMat);
+        bulb.position.set(li * 8.2, 0.48, 1.12);
+        g.add(bulb);
+      }
+      this.depthMidGroup.add(g);
+    }
+
+    // Closer suspended industrial catwalk & angled support struts (z = -10.8, y = -3.8)
+    const pipeGeo = new THREE.CylinderGeometry(0.18, 0.18, 28, 6);
+    pipeGeo.rotateZ(Math.PI * 0.5);
+    const midPierGeo = new THREE.BoxGeometry(1.15, 22, 1.4);
+    for (let i = -1; i <= 5; i++) {
+      const x = i * 22 + 9;
+      const g = new THREE.Group();
+      g.position.set(x, -4.6 + ((i + 2) % 3) * 0.9, -10.8);
+      const walkway = new THREE.Mesh(new THREE.BoxGeometry(22, 0.42, 1.6), this.midArchMat);
+      const pipeA = new THREE.Mesh(pipeGeo, this.midArchMat);
+      pipeA.position.set(0, -0.75, 0.45);
+      const strut = new THREE.Mesh(midPierGeo, this.midArchMat);
+      strut.position.set(0, -11.2, 0);
+      const sideEdge = new THREE.Mesh(new THREE.BoxGeometry(22, 0.06, 0.1), this.midArchTrimMat);
+      sideEdge.position.set(0, 0.24, 0.82);
+      g.add(walkway, pipeA, strut, sideEdge);
+      this.depthMidGroup.add(g);
+    }
+
+    // Midground chasm mist curtain separating viaducts (z=-10.8) from gameplay slabs (z=0)
+    this.midMistMat = new THREE.MeshBasicMaterial({
+      map: this.textures.horizonMistMap,
+      color: 0x1a4269,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      fog: false,
+    });
+    const midMist = new THREE.Mesh(new THREE.PlaneGeometry(240, 18), this.midMistMat);
+    midMist.position.set(42, -5.8, -6.4);
+    this.depthMidGroup.add(midMist);
+
+    // 3. Tasteful lower-margin FOREGROUND parallax silhouette framing (z = +7.8..+8.4, never obscures gameplay!)
+    const foreMat = new THREE.MeshBasicMaterial({
+      color: 0x03070e,
+      transparent: true,
+      opacity: 0.88,
+      fog: false,
+    });
+    const forePipeGeo = new THREE.CylinderGeometry(0.14, 0.14, 14, 6);
+    forePipeGeo.rotateZ(Math.PI * 0.5);
+    const foreBraceGeo = new THREE.BoxGeometry(0.55, 6.2, 0.55);
+    for (let i = 0; i < 6; i++) {
+      const fx = i * 32 - 8;
+      const fg = new THREE.Group();
+      fg.position.set(fx, -1.8, 7.9 + (i % 2) * 0.45);
+      // Angled low corner girder stub & horizontal bottom utility conduit
+      const brace = new THREE.Mesh(foreBraceGeo, foreMat);
+      brace.position.set(0, -1.8, 0);
+      brace.rotation.z = i % 2 === 0 ? -0.42 : 0.42;
+      const pipe = new THREE.Mesh(forePipeGeo, foreMat);
+      pipe.position.set(5.5, -2.55, 0.1);
+      fg.add(brace, pipe);
+      this.depthForeGroup.add(fg);
+    }
+  }
+
+  /** Fast zero-GC downward ground lookup for projecting contact shadows beneath Runner & crates */
+  private findGroundYBelow(
+    wx: number,
+    wy: number,
+    halfW: number,
+    maxDrop: number,
+    state: Render3DState
+  ): number | null {
+    let bestY: number | null = null;
+    for (let i = 0; i < state.level.platforms.length; i++) {
+      const p = state.level.platforms[i];
+      if (!isPhaseActive(p.phase ?? 'both', state.dimension)) continue;
+      if (this.crumbleCache.get(p.id)?.state === 'broken') continue;
+      const pLeft = this.toX(p.x);
+      const pRight = this.toX(p.x + p.w);
+      if (wx + halfW < pLeft || wx - halfW > pRight) continue;
+      const topY = this.toY(p.y);
+      if (topY <= wy + 0.18 && topY >= wy - maxDrop) {
+        if (bestY === null || topY > bestY) bestY = topY;
+      }
+    }
+    for (let i = 0; i < state.movingPlatforms.length; i++) {
+      const mp = state.movingPlatforms[i];
+      if (!isPhaseActive(mp.def.phase, state.dimension)) continue;
+      const pLeft = this.toX(mp.x);
+      const pRight = this.toX(mp.x + mp.def.w);
+      if (wx + halfW < pLeft || wx - halfW > pRight) continue;
+      const topY = this.toY(mp.y);
+      if (topY <= wy + 0.18 && topY >= wy - maxDrop) {
+        if (bestY === null || topY > bestY) bestY = topY;
+      }
+    }
+    return bestY;
+  }
+
   private clearLevelMeshes(): void {
     const geos = new Set<THREE.BufferGeometry>();
     const mats = new Set<THREE.Material>();
@@ -1197,8 +1298,9 @@ export class GlitchboundRenderer3D {
     this.worldH = level.worldHeight;
     this.camInitialized = false;
     this.currentTheme = getLevelVisualTheme(level.id);
-    this.ensureBiomeTexture(this.currentTheme.backdropUrl, this.currentTheme.backdropCropY);
-    this.ensureBiomeTexture(NULL_RUPTURE_BACKDROP_URL, 1);
+    if (this.biomeWorlds) {
+      this.biomeWorlds.setActiveBiome(level.id);
+    }
 
     // 1. Static & crumble platforms + architectural detailing & environmental storytelling props
     for (const p of level.platforms) {
@@ -1211,132 +1313,270 @@ export class GlitchboundRenderer3D {
       const group = new THREE.Group();
       group.position.set(cx, cy, 0);
 
-      const isPhase = phase === 'A' || phase === 'B' || p.kind === 'glass';
+      const isGlass = p.kind === 'glass';
+      const isBridge = p.kind === 'bridge';
+      const isPhase = phase === 'A' || phase === 'B' || isGlass;
       const isCrumble = p.kind === 'crumble';
+      const isNullCorrupt = phase === 'B';
+      const useConcrete =
+        !isBridge &&
+        !isGlass &&
+        !isNullCorrupt &&
+        !isCrumble &&
+        (this.currentTheme.primaryMaterial === 'concrete' || h >= 4.0);
+
+      const isTallWall = h >= 6.0 && w <= 4.5 && !isGlass && !isNullCorrupt && !isCrumble && !isPhase;
       const baseColor = isCrumble
-        ? 0x3b2c20
-        : phase === 'B'
-          ? 0x3c1828
-          : phase === 'A'
-            ? 0x13334c
-            : this.currentTheme.platformBodyHex;
+        ? 0x453122
+        : isNullCorrupt
+          ? 0xffffff
+          : isGlass
+            ? 0x7dd3fc
+            : phase === 'A'
+              ? 0x1a4668
+              : isTallWall
+                ? new THREE.Color(this.currentTheme.platformBodyHex).multiplyScalar(0.58).getHex()
+                : this.currentTheme.platformBodyHex;
       const trimColor = isCrumble
         ? 0xf59e0b
-        : phase === 'B'
+        : isNullCorrupt
           ? 0xfb7185
           : phase === 'A'
             ? 0x38bdf8
             : this.currentTheme.platformTrimHex;
 
       const bodyGeo = new THREE.BoxGeometry(w, h, SLAB_DEPTH);
-      scaleBoxUVs(bodyGeo, w, h, SLAB_DEPTH, 4.4);
+      scaleBoxUVs(bodyGeo, w, h, SLAB_DEPTH, useConcrete ? 4.8 : 4.2);
       const bodyMat = new THREE.MeshStandardMaterial({
         color: baseColor,
-        map: phase === 'B' ? this.textures.panelColorB : this.textures.panelColorA,
-        normalMap: this.textures.panelNormal,
-        normalScale: new THREE.Vector2(0.85, 0.85),
-        roughnessMap: this.textures.panelRoughness,
-        roughness: isPhase ? 0.36 : 0.62,
-        metalness: isPhase ? 0.62 : 0.34,
-        envMapIntensity: isPhase ? 1.35 : 0.95,
+        map: isGlass
+          ? this.textures.glassGridMap
+          : isNullCorrupt
+            ? this.textures.corruptFractureMap
+            : useConcrete
+              ? this.textures.concreteColor
+              : this.textures.panelColorA,
+        normalMap: isGlass ? null : this.textures.panelNormal,
+        normalScale: useConcrete ? new THREE.Vector2(0.45, 0.45) : new THREE.Vector2(0.95, 0.95),
+        roughnessMap: isGlass
+          ? null
+          : useConcrete
+            ? this.textures.concreteRoughness
+            : this.textures.panelRoughness,
+        emissive: isNullCorrupt ? 0xf43f5e : 0x000000,
+        emissiveMap: isNullCorrupt ? this.textures.corruptFractureMap : null,
+        emissiveIntensity: isNullCorrupt ? 0.85 : 0,
+        roughness: isGlass ? 0.12 : useConcrete ? 0.88 : isPhase ? 0.34 : 0.42,
+        metalness: isGlass ? 0.65 : useConcrete ? 0.08 : isPhase ? 0.68 : 0.72,
+        envMapIntensity: isGlass ? 1.9 : useConcrete ? 0.34 : 1.15,
         transparent: isPhase || isCrumble,
-        opacity: 1,
+        opacity: isGlass ? 0.72 : 1,
       });
       const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
       bodyMesh.castShadow = !isPhase;
       bodyMesh.receiveShadow = true;
       group.add(bodyMesh);
 
+      const decoGroup = new THREE.Group();
+      group.add(decoGroup);
+
       // Register wet top deck surface for rain splash rings
       if (!isPhase && !isCrumble && w >= 2.2) {
         this.splashTargets.push({ minX: cx - w * 0.45, maxX: cx + w * 0.45, y: cy + h * 0.5 + 0.04 });
       }
 
-      // Dark wet-slate top walkway deck (low envMapIntensity kills flat gray studio glare!)
-      const capGeo = new THREE.BoxGeometry(w + 0.04, 0.14, SLAB_DEPTH + 0.06);
-      scaleBoxUVs(capGeo, w, 0.14, SLAB_DEPTH, 3.6);
+      // Overhanging cantilevered dark wet-slate walkway deck (creates real top-vs-front volume!)
+      const overhangX = isPhase || w < 1.8 ? 0.08 : 0.28;
+      const capH = Math.min(0.24, Math.max(0.14, h * 0.36));
+      const capGeo = new THREE.BoxGeometry(w + overhangX, capH, SLAB_DEPTH + 0.36);
+      scaleBoxUVs(capGeo, w + overhangX, capH, SLAB_DEPTH + 0.36, 3.6);
+      const capColor = isCrumble
+        ? 0x3b2618
+        : isNullCorrupt
+          ? 0x2c101e
+          : isGlass
+            ? 0x1b4564
+            : new THREE.Color(this.currentTheme.platformDeckHex).multiplyScalar(useConcrete ? 0.52 : 0.62).getHex();
       const capMat = new THREE.MeshStandardMaterial({
-        color: isCrumble ? 0x332215 : phase === 'B' ? 0x261020 : this.currentTheme.platformDeckHex,
-        map: phase === 'B' ? this.textures.panelTopDeckB : this.textures.panelTopDeckA,
-        roughnessMap: this.textures.panelRoughness,
-        roughness: 0.62,
-        metalness: 0.28,
-        envMapIntensity: 0.36,
+        color: capColor,
+        map: isNullCorrupt
+          ? this.textures.panelTopDeckB
+          : useConcrete
+            ? this.textures.concreteColor
+            : this.textures.panelTopDeckA,
+        normalMap: isGlass ? null : this.textures.panelNormal,
+        normalScale: useConcrete ? new THREE.Vector2(0.32, 0.32) : new THREE.Vector2(0.55, 0.55),
+        roughnessMap: useConcrete ? this.textures.concreteRoughness : this.textures.panelRoughness,
+        roughness: isGlass ? 0.2 : useConcrete ? 0.54 : 0.36,
+        metalness: isGlass ? 0.72 : useConcrete ? 0.18 : 0.58,
+        envMapIntensity: isGlass ? 1.4 : useConcrete ? 0.55 : 0.95,
       });
       const cap = new THREE.Mesh(capGeo, capMat);
-      cap.position.y = h * 0.5 - 0.03;
+      cap.position.y = h * 0.5 - capH * 0.38;
       cap.receiveShadow = true;
-      group.add(cap);
+      decoGroup.add(cap);
 
-      // Crisp glowing front bevel lip for unmistakable precision platforming readability
-      const lipH = Math.min(0.072, h * 0.28);
-      const trimGeo = new THREE.BoxGeometry(w + 0.05, lipH, 0.09);
+      // Baked Ambient Occlusion shadow band tucked directly underneath cantilevered deck overhang
+      if (!isGlass && h >= 0.9) {
+        const aoH = Math.min(0.85, h * 0.55);
+        const aoMat = new THREE.MeshBasicMaterial({
+          map: this.textures.aoStripMap,
+          transparent: true,
+          opacity: 0.78,
+          depthWrite: false,
+        });
+        const aoBand = new THREE.Mesh(new THREE.PlaneGeometry(w, aoH), aoMat);
+        aoBand.position.set(0, h * 0.5 - capH * 0.85 - aoH * 0.5, SLAB_DEPTH * 0.5 + 0.015);
+        decoGroup.add(aoBand);
+      }
+
+      // Crisp integrated edge illumination rail tucked beneath cantilevered overhang lip
+      const lipH = Math.min(0.068, h * 0.24);
+      const trimGeo = new THREE.BoxGeometry(w + overhangX - 0.04, lipH, 0.08);
       const trimMat = new THREE.MeshStandardMaterial({
         color: trimColor,
         emissive: trimColor,
-        emissiveIntensity: isPhase || isCrumble ? 1.55 : 1.05,
+        emissiveIntensity: isPhase || isCrumble ? 1.45 : 0.92,
         roughness: 0.16,
       });
       const frontLip = new THREE.Mesh(trimGeo, trimMat);
-      frontLip.position.set(0, h * 0.5 + 0.01, SLAB_DEPTH * 0.5 + 0.025);
-      group.add(frontLip);
+      frontLip.position.set(0, h * 0.5 - capH * 0.22, (SLAB_DEPTH + 0.36) * 0.5 + 0.015);
+      decoGroup.add(frontLip);
 
-      // Architectural structural pilasters & recessed side ribs (breaks uniform wall look!)
+      // 3D steel armor side-edge cheek plates visible on left/right platform ends during parallax
+      if (!isGlass && h >= 0.65 && w >= 1.6) {
+        const cheekMat = new THREE.MeshStandardMaterial({
+          color: 0x0e1826,
+          metalness: 0.78,
+          roughness: 0.34,
+          envMapIntensity: 1.0,
+        });
+        const cheekGeo = new THREE.BoxGeometry(0.14, Math.min(h * 0.92, h), SLAB_DEPTH * 0.94);
+        const cL = new THREE.Mesh(cheekGeo, cheekMat);
+        cL.position.set(-w * 0.5 - 0.04, -0.02, 0);
+        const cR = new THREE.Mesh(cheekGeo, cheekMat);
+        cR.position.set(w * 0.5 + 0.04, -0.02, 0);
+        decoGroup.add(cL, cR);
+      }
+
+      // Architectural structural pilasters, chasm foundation piers & grounded storytelling props
       if (!isPhase && !isCrumble && w >= 4.0) {
         const structMat = new THREE.MeshStandardMaterial({
-          color: 0x0b1523,
-          metalness: 0.78,
-          roughness: 0.38,
+          color: 0x0d1726,
+          metalness: 0.82,
+          roughness: 0.34,
+          envMapIntensity: 0.9,
         });
         const pilasterCount = Math.max(2, Math.floor(w / 5.4));
-        const pGeo = new THREE.BoxGeometry(0.28, h * 0.96, 0.22);
+        const pGeo = new THREE.BoxGeometry(0.32, Math.max(0.4, h - capH * 0.8), 0.28);
         for (let pi = 0; pi <= pilasterCount; pi++) {
           const pxOff = -w * 0.45 + (w * 0.9 * pi) / pilasterCount;
           const pilaster = new THREE.Mesh(pGeo, structMat);
-          pilaster.position.set(pxOff, 0, SLAB_DEPTH * 0.5 + 0.04);
-          group.add(pilaster);
+          pilaster.position.set(pxOff, -capH * 0.4, SLAB_DEPTH * 0.5 + 0.06);
+          decoGroup.add(pilaster);
         }
 
-        // Grounded storytelling props along the rear edge (z = -1.12, never collides with gameplay!)
+        // Grounded storytelling props along the rear edge (z = -1.18, never collides with gameplay!)
         if (h >= 2.2 && w >= 8.0) {
-          // Industrial bulkhead lamp post casting soft atmospheric pool
+          // Industrial bulkhead lamp post casting downward volumetric light cone + deck pool
           const lampX = -w * 0.28;
-          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.065, 3.2, 6), structMat);
-          pole.position.set(lampX, h * 0.5 + 1.6, -1.12);
-          const arm = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.08, 0.12), structMat);
-          arm.position.set(lampX + 0.28, h * 0.5 + 3.16, -1.12);
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, 3.3, 6), structMat);
+          pole.position.set(lampX, h * 0.5 + 1.65, -1.28);
+          const arm = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.09, 0.14), structMat);
+          arm.position.set(lampX + 0.32, h * 0.5 + 3.24, -1.28);
           const bulb = new THREE.Mesh(
-            new THREE.BoxGeometry(0.32, 0.06, 0.14),
-            new THREE.MeshBasicMaterial({ color: 0x7dd3fc })
+            new THREE.BoxGeometry(0.34, 0.07, 0.16),
+            new THREE.MeshBasicMaterial({ color: this.currentTheme.lampHaloHex })
           );
-          bulb.position.set(lampX + 0.42, h * 0.5 + 3.1, -1.12);
-          group.add(pole, arm, bulb);
+          bulb.position.set(lampX + 0.5, h * 0.5 + 3.16, -1.28);
+          decoGroup.add(pole, arm, bulb);
+
           if (this.lampHaloMat) {
             const halo = new THREE.Sprite(this.lampHaloMat);
-            halo.scale.set(2.9, 2.9, 1);
-            halo.position.set(lampX + 0.42, h * 0.5 + 2.95, -1.05);
-            group.add(halo);
+            halo.scale.set(3.2, 3.2, 1);
+            halo.position.set(lampX + 0.5, h * 0.5 + 3.05, -1.2);
+            decoGroup.add(halo);
           }
 
-          // Low weathered rooftop vent box / abandoned relay cabinet
+          // Volumetric light cone spilling down onto the platform surface
+          const cone = new THREE.Mesh(
+            new THREE.PlaneGeometry(3.4, 3.25),
+            new THREE.MeshBasicMaterial({
+              map: this.textures.lightConeMap,
+              color: this.currentTheme.lampHaloHex,
+              transparent: true,
+              opacity: 0.22,
+              depthWrite: false,
+              blending: THREE.AdditiveBlending,
+              side: THREE.DoubleSide,
+            })
+          );
+          cone.position.set(lampX + 0.5, h * 0.5 + 1.56, -1.16);
+          decoGroup.add(cone);
+
+          // Soft pool of illuminated wetness on the deck directly below the streetlamp
+          const pool = new THREE.Mesh(
+            new THREE.PlaneGeometry(4.2, 2.4),
+            new THREE.MeshBasicMaterial({
+              map: this.textures.softGlowDot,
+              color: this.currentTheme.lampHaloHex,
+              transparent: true,
+              opacity: 0.2,
+              depthWrite: false,
+              blending: THREE.AdditiveBlending,
+            })
+          );
+          pool.rotation.x = -Math.PI / 2;
+          pool.position.set(lampX + 0.5, h * 0.5 + 0.045, -0.58);
+          decoGroup.add(pool);
+
+          // Low weathered rooftop vent box / abandoned relay cabinet with grounded AO base
           const ventX = w * 0.24;
-          const vent = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.72, 0.65), structMat);
-          vent.position.set(ventX, h * 0.5 + 0.36, -1.14);
-          group.add(vent);
+          const vent = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.78, 0.72), structMat);
+          vent.position.set(ventX, h * 0.5 + 0.39, -1.28);
+          const ventAo = new THREE.Mesh(
+            new THREE.PlaneGeometry(2.1, 1.5),
+            new THREE.MeshBasicMaterial({
+              map: this.textures.contactShadowMap,
+              transparent: true,
+              opacity: 0.78,
+              depthWrite: false,
+            })
+          );
+          ventAo.rotation.x = -Math.PI / 2;
+          ventAo.position.set(ventX, h * 0.5 + 0.032, -1.26);
+          decoGroup.add(vent, ventAo);
         }
         if (w >= 11.0 && h >= 1.8) {
-          // Tall rusted telemetry antenna mast near slab edge
+          // Tall telemetry antenna mast near slab edge
           const antX = -w * 0.44;
-          const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.075, 4.6, 6), structMat);
-          mast.position.set(antX, h * 0.5 + 2.3, -1.15);
-          const cross = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.05, 0.05), structMat);
-          cross.position.set(antX, h * 0.5 + 3.9, -1.15);
+          const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.08, 4.8, 6), structMat);
+          mast.position.set(antX, h * 0.5 + 2.4, -1.26);
+          const cross = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.055, 0.055), structMat);
+          cross.position.set(antX, h * 0.5 + 4.05, -1.26);
           const tip = new THREE.Mesh(
-            new THREE.SphereGeometry(0.08, 6, 6),
+            new THREE.SphereGeometry(0.085, 6, 6),
             new THREE.MeshBasicMaterial({ color: 0xf43f5e })
           );
-          tip.position.set(antX, h * 0.5 + 4.65, -1.15);
-          group.add(mast, cross, tip);
+          tip.position.set(antX, h * 0.5 + 4.85, -1.26);
+          decoGroup.add(mast, cross, tip);
+        }
+      }
+
+      // Deep abyssal concrete foundation piers on wide floating platforms so worlds feel anchored & massive
+      if (!isPhase && !isCrumble && w >= 6.2 && h <= 3.0 && cy > 0.5 && cy < 11) {
+        const pierH = 18;
+        const pierMat = new THREE.MeshStandardMaterial({
+          color: this.currentTheme.midArchHex,
+          map: this.textures.concreteColor,
+          roughness: 0.9,
+          metalness: 0.1,
+        });
+        const pierGeo = new THREE.BoxGeometry(1.15, pierH, 1.5);
+        for (const sx of [-1, 1]) {
+          const pier = new THREE.Mesh(pierGeo, pierMat);
+          pier.position.set(sx * w * 0.34, -h * 0.5 - pierH * 0.5 - 0.12, -0.55);
+          decoGroup.add(pier);
         }
       }
 
@@ -1349,48 +1589,48 @@ export class GlitchboundRenderer3D {
           opacity: 0.92,
         });
         const chev = new THREE.Mesh(chevGeo, chevMat);
-        chev.position.set(0, h * 0.5 - 0.16, SLAB_DEPTH * 0.5 + 0.03);
-        group.add(chev);
+        chev.position.set(0, h * 0.5 - capH * 0.92 - 0.08, SLAB_DEPTH * 0.5 + 0.03);
+        decoGroup.add(chev);
       }
 
       // Under-deck industrial steel girder truss + diagonal cross-braces + hanging cables on floating slabs
-      if (!isPhase && w >= 4.0 && h <= 3.2) {
-        const trussH = 0.72;
+      if (!isPhase && w >= 3.8 && h <= 3.2) {
+        const trussH = 0.78;
         const trussMat = new THREE.MeshStandardMaterial({
           color: 0x0b1420,
-          metalness: 0.82,
-          roughness: 0.38,
+          metalness: 0.84,
+          roughness: 0.34,
         });
-        const beam = new THREE.Mesh(new THREE.BoxGeometry(w * 0.95, 0.16, 0.42), trussMat);
-        beam.position.set(0, -h * 0.5 - trussH * 0.78, 0.22);
-        group.add(beam);
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(w * 0.95, 0.18, 0.48), trussMat);
+        beam.position.set(0, -h * 0.5 - trussH * 0.78, 0.26);
+        decoGroup.add(beam);
         const struts = Math.max(2, Math.floor(w / 2.8));
         for (let s = 0; s <= struts; s++) {
           const sx = -w * 0.44 + (w * 0.88 * s) / struts;
-          const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, trussH, 0.28), trussMat);
-          post.position.set(sx, -h * 0.5 - trussH * 0.38, 0.22);
-          group.add(post);
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.15, trussH, 0.32), trussMat);
+          post.position.set(sx, -h * 0.5 - trussH * 0.38, 0.26);
+          decoGroup.add(post);
           if (s < struts) {
             const nx = -w * 0.44 + (w * 0.88 * (s + 1)) / struts;
             const spanX = nx - sx;
             const diagLen = Math.hypot(spanX, trussH * 0.76);
-            const diag = new THREE.Mesh(new THREE.BoxGeometry(diagLen, 0.07, 0.14), trussMat);
-            diag.position.set((sx + nx) * 0.5, -h * 0.5 - trussH * 0.42, 0.22);
+            const diag = new THREE.Mesh(new THREE.BoxGeometry(diagLen, 0.075, 0.15), trussMat);
+            diag.position.set((sx + nx) * 0.5, -h * 0.5 - trussH * 0.42, 0.26);
             diag.rotation.z = Math.atan2(trussH * 0.76, spanX) * (s % 2 === 0 ? 1 : -1);
-            group.add(diag);
+            decoGroup.add(diag);
           }
         }
         // Subtle hanging conduit cable loop beneath slab
         const cPts: THREE.Vector3[] = [];
         for (let ci = 0; ci <= 8; ci++) {
           const ct = ci / 8;
-          cPts.push(new THREE.Vector3(-w * 0.36 + ct * w * 0.72, -h * 0.5 - trussH * 0.8 - Math.sin(ct * Math.PI) * 0.75, 0.1));
+          cPts.push(new THREE.Vector3(-w * 0.36 + ct * w * 0.72, -h * 0.5 - trussH * 0.8 - Math.sin(ct * Math.PI) * 0.78, 0.12));
         }
         const cable = new THREE.Line(
           new THREE.BufferGeometry().setFromPoints(cPts),
-          new THREE.LineBasicMaterial({ color: 0x0e1d2e, transparent: true, opacity: 0.72 })
+          new THREE.LineBasicMaterial({ color: 0x0e1d2e, transparent: true, opacity: 0.76 })
         );
-        group.add(cable);
+        decoGroup.add(cable);
       }
 
       // Blueprint wireframe shown when inactive dimension or broken crumble
@@ -1400,46 +1640,68 @@ export class GlitchboundRenderer3D {
         new THREE.LineBasicMaterial({
           color: isCrumble ? 0xf59e0b : phase === 'B' ? 0xfb7185 : 0x38bdf8,
           transparent: true,
-          opacity: 0.58,
+          opacity: 0.62,
         })
       );
       wire.visible = false;
       group.add(wire);
 
       this.levelGroup.add(group);
-      this.platforms.push({ id: p.id, phase, kind: p.kind ?? 'solid', group, bodyMat, cap, trimMat, wire });
+      this.platforms.push({ id: p.id, phase, kind: p.kind ?? 'solid', group, bodyMesh, bodyMat, decoGroup, trimMat, wire });
     }
 
-    // 2. Moving platforms + guide rails
+    // 2. Moving platforms + overhanging deck, underside thruster pods & guide rails
     for (const mp of level.movingPlatforms) {
       const w = mp.w * WORLD_SCALE;
       const h = mp.h * WORLD_SCALE;
       const group = new THREE.Group();
-      const bodyGeo = new THREE.BoxGeometry(w, h, SLAB_DEPTH * 0.92);
-      scaleBoxUVs(bodyGeo, w, h, SLAB_DEPTH * 0.92, 4.0);
+      const bodyGeo = new THREE.BoxGeometry(w, h, SLAB_DEPTH * 0.9);
+      scaleBoxUVs(bodyGeo, w, h, SLAB_DEPTH * 0.9, 3.8);
       const bodyMat = new THREE.MeshStandardMaterial({
-        color: 0x1e334a,
+        color: 0x243b55,
         map: this.textures.panelColorA,
         normalMap: this.textures.panelNormal,
-        normalScale: new THREE.Vector2(0.7, 0.7),
+        normalScale: new THREE.Vector2(0.85, 0.85),
         roughnessMap: this.textures.panelRoughness,
-        metalness: 0.65,
-        roughness: 0.36,
-        envMapIntensity: 1.2,
+        metalness: 0.76,
+        roughness: 0.3,
+        envMapIntensity: 1.4,
       });
       const trimMat = new THREE.MeshStandardMaterial({
         color: 0x38bdf8,
         emissive: 0x38bdf8,
-        emissiveIntensity: 1.25,
+        emissiveIntensity: 1.2,
         roughness: 0.2,
       });
       const mesh = new THREE.Mesh(bodyGeo, bodyMat);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       group.add(mesh);
-      const edge = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.065, 0.09), trimMat);
-      edge.position.set(0, h * 0.5 + 0.005, SLAB_DEPTH * 0.46 + 0.015);
+
+      // Overhanging wet walkway deck cap
+      const mpCap = new THREE.Mesh(
+        new THREE.BoxGeometry(w + 0.18, 0.12, SLAB_DEPTH * 0.98),
+        new THREE.MeshStandardMaterial({ color: 0x101c2a, metalness: 0.5, roughness: 0.42 })
+      );
+      mpCap.position.y = h * 0.5 - 0.02;
+      group.add(mpCap);
+
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, 0.065, 0.09), trimMat);
+      edge.position.set(0, h * 0.5 + 0.005, SLAB_DEPTH * 0.49 + 0.02);
       group.add(edge);
+
+      // Twin underside repulsor thruster housings
+      const podGeo = new THREE.CylinderGeometry(0.28, 0.18, 0.28, 8);
+      const glowDiscGeo = new THREE.CircleGeometry(0.18, 8);
+      glowDiscGeo.rotateX(Math.PI * 0.5);
+      for (const sx of [-1, 1]) {
+        const pod = new THREE.Mesh(podGeo, bodyMat);
+        pod.position.set(sx * w * 0.3, -h * 0.5 - 0.12, 0);
+        const nozzle = new THREE.Mesh(glowDiscGeo, trimMat);
+        nozzle.position.set(sx * w * 0.3, -h * 0.5 - 0.27, 0);
+        group.add(pod, nozzle);
+      }
+
       this.levelGroup.add(group);
       this.movingMeshes.push({ group, bodyMat, trimMat });
 
@@ -1451,7 +1713,7 @@ export class GlitchboundRenderer3D {
       const railGeo = new THREE.BufferGeometry().setFromPoints(pts);
       const rail = new THREE.Line(
         railGeo,
-        new THREE.LineBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.45 })
+        new THREE.LineBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.48 })
       );
       this.levelGroup.add(rail);
     }
@@ -1471,11 +1733,12 @@ export class GlitchboundRenderer3D {
         const step = w / spikeCount;
         const coneGeo = new THREE.ConeGeometry(step * 0.45, hh * 0.92, 4);
         const spikeMat = new THREE.MeshStandardMaterial({
-          color: 0xfb7185,
-          emissive: 0xbe123c,
-          emissiveIntensity: 0.9,
-          metalness: 0.65,
-          roughness: 0.28,
+          color: 0x3f0a1a,
+          emissive: 0xe11d48,
+          emissiveIntensity: 1.05,
+          metalness: 0.85,
+          roughness: 0.18,
+          envMapIntensity: 1.35,
         });
         for (let i = 0; i < spikeCount; i++) {
           const s = new THREE.Mesh(coneGeo, spikeMat);
@@ -1511,11 +1774,12 @@ export class GlitchboundRenderer3D {
         const step = w / spikeCount;
         const coneGeo = new THREE.ConeGeometry(step * 0.42, Math.max(0.35, hh * 0.72), 4);
         const spikeMat = new THREE.MeshStandardMaterial({
-          color: 0xfb7185,
-          emissive: 0xe11d48,
-          emissiveIntensity: 1.25,
-          metalness: 0.75,
-          roughness: 0.22,
+          color: 0x4c0519,
+          emissive: 0xf43f5e,
+          emissiveIntensity: 1.15,
+          metalness: 0.88,
+          roughness: 0.16,
+          envMapIntensity: 1.4,
         });
         for (let i = 0; i < spikeCount; i++) {
           const s = new THREE.Mesh(coneGeo, spikeMat);
@@ -1780,16 +2044,20 @@ export class GlitchboundRenderer3D {
       this.switchMeshes.push({ id: s.id, pad, padMat, phase: s.phase ?? 'both' });
     }
 
-    // 7. Terminals (with procedural scanline data UI!)
+    // 7. Terminals (with procedural scanline data UI, grounded AO & bounce pool!)
     for (const t of level.terminals) {
-      const tm = buildTerminalMesh(this.textures.terminalScreenMap);
+      const tm = buildTerminalMesh(
+        this.textures.terminalScreenMap,
+        this.textures.contactShadowMap,
+        this.textures.softGlowDot
+      );
       tm.position.set(this.toX(t.x), this.toY(t.y), -0.65);
       this.levelGroup.add(tm);
     }
 
     // 8. Checkpoints
     for (const cp of level.checkpoints) {
-      const built = buildCheckpointMesh();
+      const built = buildCheckpointMesh(this.textures.contactShadowMap);
       built.group.position.set(this.toX(cp.x), this.toY(cp.y), -0.8);
       this.levelGroup.add(built.group);
       this.checkpointMeshes.push({ id: cp.id, beacon: built.beacon, beaconMat: built.beaconMat });
@@ -1815,7 +2083,9 @@ export class GlitchboundRenderer3D {
     this.portalObj = buildExitPortalMesh(
       ex.w * WORLD_SCALE,
       ex.h * WORLD_SCALE,
-      ex.requiredSwitches?.length ?? 0
+      ex.requiredSwitches?.length ?? 0,
+      this.textures.contactShadowMap,
+      this.textures.softGlowDot
     );
     this.portalObj.group.position.set(this.toX(ex.x + ex.w * 0.5), this.toY(ex.y + ex.h), -0.3);
     this.levelGroup.add(this.portalObj.group);
@@ -1838,11 +2108,17 @@ export class GlitchboundRenderer3D {
       this.levelGroup.add(this.bossRig.beamMeshB);
     }
 
-    // 12. Dynamic Physics Crates
+    // 12. Dynamic Physics Crates + projected contact shadows
     for (const c of level.crates ?? []) {
-      const built = buildCrateMesh(c.size * WORLD_SCALE, c.phase);
+      const built = buildCrateMesh(c.size * WORLD_SCALE, c.phase, this.textures.contactShadowMap);
       this.levelGroup.add(built.group);
-      this.crateMeshes.push({ group: built.group, edgeMat: built.edgeMat, phase: c.phase ?? 'both' });
+      this.levelGroup.add(built.shadowMesh);
+      this.crateMeshes.push({
+        group: built.group,
+        edgeMat: built.edgeMat,
+        shadowMesh: built.shadowMesh,
+        phase: c.phase ?? 'both',
+      });
     }
 
     // 13. Diegetic world hint sprites (hidden on title screen)
@@ -1941,64 +2217,77 @@ export class GlitchboundRenderer3D {
           ? 0xf43f5e
           : theme.rimLightHex
     );
-    this.rimLight.intensity = (isB ? 2.15 : theme.rimIntensity) + bossEscalation + this.lightningFlash * 1.1;
+    this.rimLight.intensity = (isB ? 2.25 : theme.rimIntensity) + bossEscalation + this.lightningFlash * 1.1;
     this.hemiLight.color.setHex(isB ? 0x8b1e3a : theme.hemiSkyHex);
-    this.hemiLight.groundColor.setHex(isB ? 0x16030a : theme.hemiGroundHex);
+    this.hemiLight.groundColor.setHex(isB ? 0x1e050d : theme.hemiGroundHex);
     this.keyLight.color.setHex(isB ? 0xffc6d4 : theme.keyLightHex);
-    this.keyLight.intensity = isB ? 2.1 : theme.keyLightIntensity;
+    this.keyLight.intensity = isB ? 2.15 : theme.keyLightIntensity;
+    this.bounceLight.color.setHex(isB ? 0x991b38 : theme.bounceLightHex);
+    this.bounceLight.intensity = isB ? 1.15 : theme.bounceIntensity;
     this.playerLight.color.setHex(state.rewinding ? 0xf59e0b : accentHex);
 
-    // Crossfade asset-driven panoramic matte paintings (ECHO level biome <-> NULL rupture!)
+    // Sync midground architectural viaducts & aerial haze veils with active biome & NULL rupture
+    if (this.midArchMat) {
+      this.midArchMat.color.setHex(isB ? 0x16050c : theme.midArchHex).multiplyScalar(isB ? 1 : 0.66);
+    }
+    if (this.midArchTrimMat) {
+      this.midArchTrimMat.color.setHex(isB ? 0xf43f5e : theme.midArchTrimHex);
+      this.midArchTrimMat.opacity = isB ? 0.42 : 0.3;
+    }
+    if (this.farVeilMat) {
+      this.farVeilMat.color.setHex(isB ? 0x5c1125 : theme.mistHex);
+      this.farVeilMat.opacity = isB ? 0.38 : 0.34;
+    }
+    if (this.midMistMat) {
+      this.midMistMat.color.setHex(isB ? 0x4d0d1d : theme.mistHex);
+      this.midMistMat.opacity = isB ? 0.46 : 0.42;
+    }
+
+    // Live real-time 3D biome & ECHO <-> NULL world transformation (ZERO flat backdrop images!)
     const targetNullBlend = isB ? 1 : 0;
     this.nullBlend += (targetNullBlend - this.nullBlend) * Math.min(1, dt * 6.5);
-    const echoTex = this.ensureBiomeTexture(theme.backdropUrl, theme.backdropCropY);
-    const nullTex = this.ensureBiomeTexture(NULL_RUPTURE_BACKDROP_URL, 1);
-    const matteActive = Boolean(echoTex);
-    if (this.matteMeshA && this.matteMatA) {
-      if (echoTex) {
-        if (this.matteMatA.map !== echoTex) {
-          this.matteMatA.map = echoTex;
-          this.matteMatA.needsUpdate = true;
-        }
-        this.matteMatA.opacity = 1 - this.nullBlend * 0.96;
-        this.matteMeshA.visible = this.matteMatA.opacity > 0.01;
-      } else {
-        this.matteMeshA.visible = false;
-      }
-    }
-    if (this.matteMeshB && this.matteMatB) {
-      if (nullTex) {
-        if (this.matteMatB.map !== nullTex) {
-          this.matteMatB.map = nullTex;
-          this.matteMatB.needsUpdate = true;
-        }
-        this.matteMatB.opacity = this.nullBlend;
-        this.matteMeshB.visible = this.nullBlend > 0.01;
-      } else {
-        this.matteMeshB.visible = false;
-      }
-    }
+    const isMegacity = state.level.id === 1;
+    const isChrono = state.level.id === 2;
+    const isGravity = state.level.id === 3;
+    const isCitadel = state.level.id === 5;
 
-    // Hide blocky primitive backdrop towers, orbital arch, near pylons/fans & moon sprite when painted matte art is live!
+    // Toggle authentic 3D world architecture per level
     for (let i = 0; i < this.legacyTowers.length; i++) {
-      this.legacyTowers[i].visible = !matteActive;
+      this.legacyTowers[i].visible = isMegacity;
     }
     for (let i = 0; i < this.moonObjects.length; i++) {
-      this.moonObjects[i].visible = !matteActive;
+      this.moonObjects[i].visible = isMegacity || isGravity || isCitadel;
     }
-    this.nearBgGroup.visible = !matteActive;
+    this.nearBgGroup.visible = isMegacity || isChrono;
 
-    // Swap sky gradient fallback, clouds, and subtle atmospheric accents per dimension & biome
-    if (this.skyQuadMat && !matteActive) {
-      const targetSky = isB ? this.textures.skyGradientMapB : this.textures.skyGradientMapA;
-      if (this.skyQuadMat.map !== targetSky) {
-        this.skyQuadMat.map = targetSky;
-        this.skyQuadMat.needsUpdate = true;
-      }
+    if (this.skyDome) {
+      const u = this.skyDome.uniforms;
+      u.uTime.value = state.worldTime;
+      u.uTopColor.value.setHex(isB ? 0x16030a : theme.bgColor);
+      u.uMidColor.value.setHex(isB ? 0x2a0815 : theme.hemiGroundHex).lerp(new THREE.Color(isB ? 0x3f0d1f : theme.mistHex), 0.35);
+      u.uHorizonColor.value.setHex(isB ? 0x541126 : theme.mistHex);
+      u.uGlowColor.value.setHex(state.timeFrozen ? 0x67e8f9 : isB ? 0xf43f5e : theme.shaftHex);
     }
+
+    if (this.biomeWorlds) {
+      this.biomeWorlds.update({
+        levelId: state.level.id,
+        time: state.worldTime,
+        dt,
+        nullBlend: this.nullBlend,
+        timeFrozen: state.timeFrozen,
+        rewinding: state.rewinding,
+        isB,
+        skyTopHex: theme.bgColor,
+        skyHorizonHex: theme.mistHex,
+        accentHex: theme.orbitalHex,
+        mistHex: theme.mistHex,
+      });
+    }
+
     if (this.cloudMat) {
       this.cloudMat.color.setHex(isB ? 0xc05270 : 0x7cb0e8);
-      this.cloudMat.opacity = matteActive ? 0.14 : 0.46;
+      this.cloudMat.opacity = isMegacity || isGravity ? 0.42 : 0.22;
       if (!state.timeFrozen) {
         const cloudMul = state.rewinding ? -1.8 : 1;
         for (let i = 0; i < this.cloudWisps.length; i++) {
@@ -2009,10 +2298,10 @@ export class GlitchboundRenderer3D {
         }
       }
     }
-    if (!matteActive && this.farCityMat) {
+    if (isMegacity && this.farCityMat) {
       this.farCityMat.emissive.setHex(isB ? 0x260813 : 0x0a1c36);
     }
-    if (!matteActive && this.cityMat) {
+    if (isMegacity && this.cityMat) {
       const targetWinMap = isB ? this.textures.cityWindowMapB : this.textures.cityWindowMapA;
       if (this.cityMat.map !== targetWinMap) {
         this.cityMat.map = targetWinMap;
@@ -2020,9 +2309,9 @@ export class GlitchboundRenderer3D {
         this.cityMat.needsUpdate = true;
       }
       this.cityMat.emissive.setHex(isB ? 0xf43f5e : 0x3b82f6);
-      this.cityMat.emissiveIntensity = isB ? 1.08 : 0.78;
+      this.cityMat.emissiveIntensity = isB ? 1.65 : 1.55;
     }
-    if (!matteActive && this.cityCurtainMat) {
+    if (isMegacity && this.cityCurtainMat) {
       const targetCurtainMap = isB ? this.textures.cityCurtainMapB : this.textures.cityCurtainMapA;
       if (this.cityCurtainMat.map !== targetCurtainMap) {
         this.cityCurtainMat.map = targetCurtainMap;
@@ -2030,22 +2319,22 @@ export class GlitchboundRenderer3D {
         this.cityCurtainMat.needsUpdate = true;
       }
       this.cityCurtainMat.emissive.setHex(isB ? 0xfb7185 : 0x38bdf8);
-      this.cityCurtainMat.emissiveIntensity = isB ? 0.98 : 0.72;
+      this.cityCurtainMat.emissiveIntensity = isB ? 1.45 : 1.38;
     }
     if (this.lampHaloMat) {
       this.lampHaloMat.color.setHex(isB ? 0xfb7185 : theme.lampHaloHex);
     }
     if (this.orbitalRingMat) {
       this.orbitalRingMat.color.setHex(isB ? 0xf43f5e : theme.orbitalHex);
-      this.orbitalRingMat.opacity = matteActive ? (isB ? 0.24 : 0.14) : isB ? 0.42 : 0.28;
+      this.orbitalRingMat.opacity = isB ? 0.48 : 0.34;
     }
     if (this.horizonMistMat) {
       this.horizonMistMat.color.setHex(isB ? 0xf43f5e : theme.mistHex);
-      this.horizonMistMat.opacity = matteActive ? 0.56 : 0.88;
+      this.horizonMistMat.opacity = 0.62;
     }
     for (let i = 0; i < this.shaftMats.length; i++) {
       this.shaftMats[i].color.setHex(state.timeFrozen ? 0x67e8f9 : isB ? 0xf43f5e : theme.shaftHex);
-      this.shaftMats[i].opacity = (matteActive ? 0.12 : 0.2) + Math.sin(state.worldTime * 0.7 + i * 1.4) * 0.03;
+      this.shaftMats[i].opacity = (isCitadel ? 0.14 : 0.22) + Math.sin(state.worldTime * 0.7 + i * 1.4) * 0.035;
     }
     if (this.beaconMat) {
       const pulse = Math.sin(state.worldTime * 3.8) > 0.25 ? 1 : 0.25;
@@ -2126,25 +2415,21 @@ export class GlitchboundRenderer3D {
 
       if (crumble?.state === 'broken') {
         bp.group.visible = true;
-        bp.bodyMat.opacity = 0;
-        bp.bodyMat.visible = false;
-        bp.cap.visible = false;
-        bp.trimMat.visible = false;
+        bp.bodyMesh.visible = false;
+        bp.decoGroup.visible = false;
         bp.wire.visible = true;
         continue;
       }
 
       if (!active) {
         bp.group.visible = true;
-        bp.bodyMat.visible = false;
-        bp.cap.visible = false;
-        bp.trimMat.visible = false;
+        bp.bodyMesh.visible = false;
+        bp.decoGroup.visible = false;
         bp.wire.visible = true;
       } else {
-        bp.bodyMat.visible = true;
-        bp.cap.visible = true;
-        bp.trimMat.visible = true;
-        bp.bodyMat.opacity = bp.phase === 'both' ? 1 : 0.92;
+        bp.bodyMesh.visible = true;
+        bp.decoGroup.visible = true;
+        bp.bodyMat.opacity = bp.kind === 'glass' ? 0.72 : bp.phase === 'both' ? 1 : 0.92;
         bp.wire.visible = false;
         const baseCX = this.toX(pDef.x + pDef.w * 0.5);
         const baseCY = this.toY(pDef.y + pDef.h * 0.5);
@@ -2318,6 +2603,8 @@ export class GlitchboundRenderer3D {
       this.portalObj.ring.rotation.z = state.worldTime * (state.exitUnlocked ? 1.8 : 0.25);
       this.portalObj.fieldMat.color.setHex(state.exitUnlocked ? 0x34d399 : 0xf43f5e);
       this.portalObj.fieldMat.opacity = state.exitUnlocked ? 0.45 : 0.18;
+      this.portalObj.floorGlowMat.color.setHex(state.exitUnlocked ? 0x34d399 : 0xf43f5e);
+      this.portalObj.floorGlowMat.opacity = state.exitUnlocked ? 0.36 : 0.16;
       this.portalLight.color.setHex(state.exitUnlocked ? 0x34d399 : 0xf43f5e);
       const req = state.level.exit.requiredSwitches ?? [];
       req.forEach((swId, idx) => {
@@ -2328,20 +2615,31 @@ export class GlitchboundRenderer3D {
       });
     }
 
-    // Update dynamic 3D Physics Crates
+    // Update dynamic 3D Physics Crates + projected contact shadows
     for (let i = 0; i < state.crates.length; i++) {
       const c = state.crates[i];
       const cm = this.crateMeshes[i];
       if (!cm) continue;
       const active = isPhaseActive(cm.phase, state.dimension);
       cm.group.visible = active;
-      cm.group.position.set(
-        this.toX(c.x + c.w * 0.5),
-        this.toY(c.y + c.h * 0.5),
-        0
-      );
+      const cx = this.toX(c.x + c.w * 0.5);
+      const cy = this.toY(c.y + c.h * 0.5);
+      const botY = this.toY(c.y + c.h);
+      cm.group.position.set(cx, cy, 0);
       cm.group.rotation.z = -c.rotZ;
       cm.edgeMat.emissiveIntensity = 1.0 + c.impactFlash * 2.2;
+
+      const groundY = active ? this.findGroundYBelow(cx, botY, c.w * WORLD_SCALE * 0.4, 9.5, state) : null;
+      if (groundY !== null) {
+        const drop = Math.max(0, botY - groundY);
+        const fade = Math.max(0.18, 1 - drop / 9.5);
+        cm.shadowMesh.visible = true;
+        cm.shadowMesh.position.set(cx, groundY + 0.036, 0);
+        cm.shadowMesh.scale.setScalar(1 + drop * 0.06);
+        (cm.shadowMesh.material as THREE.MeshBasicMaterial).opacity = 0.78 * fade;
+      } else {
+        cm.shadowMesh.visible = false;
+      }
     }
 
     // Update Gravity Zone gentle pulse
@@ -2749,10 +3047,12 @@ export class GlitchboundRenderer3D {
     this.playerRig.visorMat.emissive.copy(accentColor);
     this.playerLight.position.set(px, this.toY(p.y + p.h * 0.5), 2.4);
 
-    // Distance-synced smooth gait animation with gentle limb damping
+    // Distance-synced smooth gait animation with gentle limb damping & subtle vertical look pitch
     const runSwing = p.anim === 'run' ? Math.sin(p.walkDistance * 0.14) : 0;
     const idleBob = p.anim === 'idle' ? Math.sin(p.animTime * 3.0) * 0.032 : 0;
     this.playerRig.head.position.y = 1.3 + idleBob;
+    const targetHeadPitch = p.anim === 'jump' ? 0.14 : p.anim === 'fall' ? -0.18 : 0;
+    this.playerRig.head.rotation.z += (targetHeadPitch - this.playerRig.head.rotation.z) * (1 - Math.exp(-10 * dt));
     const legDamp = 1 - Math.exp(-16 * dt);
     const tLL = p.anim === 'run' ? runSwing * 0.76 : p.anim === 'jump' ? 0.36 : p.anim === 'fall' ? 0.16 : -0.04;
     const tRL = p.anim === 'run' ? -runSwing * 0.76 : p.anim === 'fall' ? -0.34 : p.anim === 'jump' ? -0.18 : 0.04;
@@ -2891,13 +3191,30 @@ export class GlitchboundRenderer3D {
       m.position.set(this.toX(pt.x), this.toY(pt.y), -0.2);
     }
 
-    // Ground contact shadow beneath player
-    this.playerRig.contactShadow.visible = p.grounded && p.anim !== 'dead';
-    this.playerRig.contactShadow.position.set(
-      px,
-      pyBottom + (p.gravity === 1 ? 0.03 : -0.03),
-      0
-    );
+    // Ray-projected grounded contact shadow beneath THE RUNNER (stays anchored below player in mid-air!)
+    const shadowMat = this.playerRig.contactShadow.material as THREE.MeshBasicMaterial;
+    if (p.anim === 'dead' || p.gravityAxis === 'left' || p.gravityAxis === 'right') {
+      this.playerRig.contactShadow.visible = false;
+    } else if (p.grounded) {
+      this.playerRig.contactShadow.visible = true;
+      this.playerRig.contactShadow.position.set(px, pyBottom + (p.gravity === 1 ? 0.04 : -0.04), 0);
+      this.playerRig.contactShadow.scale.set(p.scaleX * 1.05, 1, 1);
+      shadowMat.opacity = 0.9;
+    } else if (p.gravity === 1) {
+      const groundY = this.findGroundYBelow(px, pyBottom, 0.52, 12.5, state);
+      if (groundY !== null) {
+        const drop = Math.max(0, pyBottom - groundY);
+        const fade = Math.max(0.12, 1 - drop / 12.5);
+        this.playerRig.contactShadow.visible = true;
+        this.playerRig.contactShadow.position.set(px, groundY + 0.04, 0);
+        this.playerRig.contactShadow.scale.setScalar(1 + drop * 0.075);
+        shadowMat.opacity = 0.85 * fade * fade;
+      } else {
+        this.playerRig.contactShadow.visible = false;
+      }
+    } else {
+      this.playerRig.contactShadow.visible = false;
+    }
 
     // Update Instanced 3D particles with offscreen culling & dirty-upload guard
     const items = state.particles.items;
@@ -2941,29 +3258,30 @@ export class GlitchboundRenderer3D {
     if (state.isTitleScreen) {
       const sway = Math.sin(state.worldTime * 0.25) * 1.15;
       targetX = 14 + sway;
-      targetY = this.toY(state.level.spawn.y) + 5.4;
-      targetZ = 22.6;
+      targetY = this.toY(state.level.spawn.y) + 6.4;
+      targetZ = 22.8;
       lookX = 14.5 + sway * 0.45;
-      lookY = this.toY(state.level.spawn.y) + 3.0;
+      lookY = this.toY(state.level.spawn.y) + 2.65;
     } else {
       const pCenterY = this.toY(p.y + p.h * 0.5);
-      const velLookX = Math.max(-2.4, Math.min(2.4, p.vx * 0.008));
-      const velLookY = Math.max(-1.0, Math.min(1.0, -p.vy * 0.002));
+      const velLookX = Math.max(-2.6, Math.min(2.6, p.vx * 0.0085));
+      const velLookY = Math.max(-1.05, Math.min(1.05, -p.vy * 0.0022));
       const bossFocus = Boolean(state.boss && state.boss.active && !state.boss.defeated);
       if (bossFocus && state.boss) {
         const bx = this.toX(state.boss.x);
         const by = this.toY(state.boss.y);
         targetX = px * 0.68 + bx * 0.32;
-        targetY = pCenterY * 0.65 + by * 0.35 + 2.6;
-        targetZ = 24.4;
+        targetY = pCenterY * 0.65 + by * 0.35 + 3.4;
+        targetZ = 24.6;
         lookX = px * 0.58 + bx * 0.42;
-        lookY = pCenterY * 0.58 + by * 0.42 + 0.8;
+        lookY = pCenterY * 0.58 + by * 0.42 + 0.65;
       } else {
-        targetX = px + p.facing * 2.4 + velLookX;
-        targetY = pCenterY + 3.35 + velLookY;
-        targetZ = 21.2;
-        lookX = px + p.facing * 2.1 + velLookX * 0.85;
-        lookY = pCenterY + 1.35 + velLookY * 0.6;
+        targetX = px + p.facing * 2.5 + velLookX;
+        // Elevated 2.5D perspective shows BOTH wet landing decks AND armored front/side faces!
+        targetY = pCenterY + 4.35 + velLookY;
+        targetZ = 21.4;
+        lookX = px + p.facing * 2.15 + velLookX * 0.85;
+        lookY = pCenterY + 1.05 + velLookY * 0.55;
       }
     }
 
@@ -3021,41 +3339,28 @@ export class GlitchboundRenderer3D {
     this.camera.lookAt(this.camLookX, this.camLookY, 0);
     this.camera.rotation.z += this.camRoll;
 
-    // Keep shadow frustum anchored tightly around player
-    this.keyLight.position.set(px + 12, this.camLookY + 22, 18);
+    // Directional off-axis key light anchored to biome angle so top, front & side faces carve crisp 3D volume
+    this.keyLight.position.set(
+      px + theme.keyOffsetX,
+      this.camLookY + theme.keyOffsetY,
+      theme.keyOffsetZ
+    );
     this.keyLight.target.position.set(px, this.camLookY, 0);
 
-    // Multi-layered 2.5D parallax planes (panoramic matte paintings -> far sky -> mid accents -> near pylons -> foreground framing!)
+    // Real 3D camera-relative depth anchoring (true perspective parallax across all 3D layers!)
+    const camYRel = this.camLookY - 7.5;
+    if (this.skyDome) {
+      this.skyDome.mesh.position.copy(this.camera.position);
+    }
     this.skyGroup.position.x = this.camPosX * 0.62;
-    this.midCityGroup.position.x = this.camPosX * 0.36;
+    this.midCityGroup.position.x = this.camPosX * 0.34;
+    if (this.biomeWorlds) {
+      this.biomeWorlds.root.position.x = this.camPosX * 0.24;
+    }
+    this.depthMidGroup.position.set(this.camPosX * 0.42, camYRel * 0.24, 0);
     this.nearBgGroup.position.x = this.camPosX * 0.16;
     this.fgParallaxGroup.position.x = -this.camPosX * 0.18;
-
-    if (this.matteMeshA && this.matteMeshB) {
-      const distA = this.camPosZ - -56;
-      const fovRad = (this.camera.fov * Math.PI) / 180;
-      const visH = 2 * distA * Math.tan(fovRad * 0.5);
-      const visW = visH * this.camera.aspect;
-      // Cover viewport generously with 16:9 image aspect preserved & subtle horizontal parallax drift
-      const imgAspect = 16 / 9;
-      let planeW = visW * 1.18;
-      let planeH = planeW / imgAspect;
-      if (planeH < visH * 1.14) {
-        planeH = visH * 1.14;
-        planeW = planeH * imgAspect;
-      }
-      const levelSpanX = Math.max(1, state.level.worldWidth * WORLD_SCALE - 18);
-      const normProg = Math.max(0, Math.min(1, this.camPosX / levelSpanX));
-      const maxDriftX = Math.max(0, (planeW - visW) * 0.42);
-      const driftX = (0.5 - normProg) * maxDriftX * 1.5;
-      const centerX = this.camLookX + driftX;
-      const centerY = this.camLookY + 1.2;
-
-      this.matteMeshA.position.set(centerX, centerY, -56);
-      this.matteMeshA.scale.set(planeW, planeH, 1);
-      this.matteMeshB.position.set(centerX, centerY, -55);
-      this.matteMeshB.scale.set(planeW, planeH, 1);
-    }
+    this.depthForeGroup.position.set(-this.camPosX * 0.22, -camYRel * 0.18, 0);
 
     this.renderer.render(this.scene, this.camera);
   }
@@ -3097,8 +3402,10 @@ export class GlitchboundRenderer3D {
     };
     disposeGroupDeep(this.skyGroup);
     disposeGroupDeep(this.midCityGroup);
+    disposeGroupDeep(this.depthMidGroup);
     disposeGroupDeep(this.nearBgGroup);
     disposeGroupDeep(this.fgParallaxGroup);
+    disposeGroupDeep(this.depthForeGroup);
     disposeGroupDeep(this.playerRig.root);
     this.playerRig.contactShadow.geometry.dispose();
     (this.playerRig.contactShadow.material as THREE.Material).dispose();
@@ -3110,14 +3417,10 @@ export class GlitchboundRenderer3D {
     this.farCityMat?.dispose();
     this.lampHaloMat?.dispose();
     this.cloudMat?.dispose();
-    this.skyQuadMat?.dispose();
-    if (this.matteMeshA) {
-      this.matteMeshA.geometry.dispose();
-    }
-    this.matteMatA?.dispose();
-    this.matteMatB?.dispose();
-    this.biomeTextures.forEach((tex) => tex.dispose());
-    this.biomeTextures.clear();
+    this.skyDome?.dispose();
+    this.skyDome = null;
+    this.biomeWorlds?.dispose();
+    this.biomeWorlds = null;
     if (this.starPoints) {
       this.starPoints.geometry.dispose();
       (this.starPoints.material as THREE.Material).dispose();
